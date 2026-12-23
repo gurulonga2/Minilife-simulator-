@@ -31,9 +31,26 @@ service cloud.firestore {
         allow read, write: if true;
       }
     }
+    match /polanco_cars/{carId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
+    match /admin_config/{configId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
+    match /life_profiles/{emailId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
     match /{document=**} {
       allow read, write: if true;
     }
   }
 }
-

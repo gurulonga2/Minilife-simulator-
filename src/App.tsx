@@ -16,6 +16,7 @@ import {
   ActivateNewDeviceHardwareConfig,
   ICLOUD_UPDATED_EVENT,
   ICloudAccountProfile,
+  completeICloudSetupAndActivate,
   deleteICloudAccount,
   ensureBaseDeviceSeededInStorage,
   ensureInitialICloudAccount,
@@ -58,6 +59,7 @@ import {
   LIFE_PROFILE_SYNC_EVENT,
   LIFE_PROFILE_UPDATED_EVENT,
   getActiveLifeEmail,
+  loadProfileAvatar,
   readActiveLifeProfile,
   scheduleSyncProfileToFirebase,
 } from './lib/lifeProfile';
@@ -1403,12 +1405,41 @@ export default function App() {
                   }
                   void setHeavyItem('systemWallpaper', freshWp).catch(() => {});
                 }}
-                onActivateLoadingDone={(device) => {
-                  setSetupOverlayMode({
-                    type: 'setup_wizard',
-                    source: 'activate_iphone',
-                    device,
-                  });
+                onActivateLoadingDone={async (device) => {
+                  const activeLife = readActiveLifeProfile();
+                  if (activeLife?.email) {
+                    const avatarDataUrl = await loadProfileAvatar(activeLife.email).catch(() => null);
+                    const fullName =
+                      activeLife.fullName?.trim() ||
+                      `${activeLife.firstName || ''} ${activeLife.lastName || ''}`.trim() ||
+                      activeLife.email.split('@')[0] ||
+                      'User';
+                    await completeICloudSetupAndActivate({
+                      icloudName: fullName,
+                      icloudEmail: activeLife.email,
+                      mailEmail: activeLife.email,
+                      mailName: fullName,
+                      avatarDataUrl,
+                      resetAllAppsFirst: false,
+                      isAddingAccountToCurrentPhone: false,
+                      newDeviceHardware: device,
+                    });
+                    reloadOsStateFromStorage();
+                    setSetupOverlayMode(null);
+                    const activeModel = readDeviceModel();
+                    const welcomeTitle =
+                      activeModel === 'android'
+                        ? `Welcome to ${readAndroidPhoneName()}`
+                        : `Welcome to ${formatDeviceModelLabel(activeModel)}`;
+                    triggerNotification(
+                      welcomeTitle,
+                      `Switched using your Gmail account (${activeLife.email}).`
+                    );
+                    addLog(`Device Setup: Activated ${welcomeTitle} with ${activeLife.email}.`);
+                    return;
+                  }
+                  setSetupOverlayMode(null);
+                  setLifeAuthGateState({ open: true, mode: 'login', allowCancel: false });
                 }}
                 onCancelActivate={() => setSetupOverlayMode(null)}
                 onCompleteSetup={(profile) => {

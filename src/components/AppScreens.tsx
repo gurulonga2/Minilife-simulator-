@@ -10211,12 +10211,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               </p>
               <p className="text-[9px] text-slate-400 leading-snug bg-black/30 p-2 rounded-xl border border-white/5">
                 {confirmSwitchDeviceItem.hasBeenActivated
-                  ? `Confirming switches to that device’s saved ${confirmSwitchDeviceItem.deviceModelType === 'Android' || confirmSwitchDeviceItem.deviceModelType === 'Samsung Z Fold 8' ? 'Google' : 'iCloud'} account, apps, and hardware build.`
+                  ? 'Confirming switches to that device’s saved account, apps, and hardware build.'
                   : confirmSwitchDeviceItem.deviceModelType === 'Samsung Z Fold 8'
-                    ? 'Selecting Yes launches Samsung Z Fold 8 activation where you can select apps to add and sign in with your @gmail.com email.'
+                    ? 'Selecting Yes launches Samsung Z Fold 8 setup where you can select apps to keep. Your Gmail account carries over automatically.'
                     : confirmSwitchDeviceItem.deviceModelType === 'Android'
-                      ? `Selecting Yes launches Activate ${confirmSwitchDeviceItem.androidPhoneName || DEFAULT_ANDROID_PHONE_NAME} where you can select apps to add and sign in with your @gmail.com email.`
-                      : 'Selecting Yes launches Activate iPhone where you can choose what apps/data to add, set up your iCloud & Email, and get a fresh new wallpaper.'}
+                      ? `Selecting Yes launches Activate ${confirmSwitchDeviceItem.androidPhoneName || DEFAULT_ANDROID_PHONE_NAME} where you can select apps to keep. Your Gmail account carries over automatically.`
+                      : 'Selecting Yes launches basic iPhone setup where you can choose what apps/data to keep and get a fresh wallpaper. Your Gmail account carries over — no new iCloud profile needed.'}
               </p>
 
               <div className="grid grid-cols-2 gap-2 pt-1">

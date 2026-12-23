@@ -163,7 +163,8 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
       setActivateKeptAppIds([...ALWAYS_KEPT_APP_IDS]);
     }
     if (mode.type === 'setup_wizard') {
-      setStep(isAndroidTarget ? 'email' : 'icloud');
+      const skipICloudStep = isAndroidTarget || mode.source === 'activate_iphone';
+      setStep(skipICloudStep ? 'email' : 'icloud');
       setIcloudName('');
       setIcloudEmail('');
       setIcloudEmailEdited(false);
@@ -248,11 +249,13 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     setProgress(8);
 
     const isAddICloud = mode.type === 'setup_wizard' && mode.source === 'add_icloud';
+    const isActivateIPhone = mode.type === 'setup_wizard' && mode.source === 'activate_iphone';
+    const useEmailOnly = isAndroidTarget || isActivateIPhone;
     const newDeviceHardware = mode.type === 'setup_wizard' ? mode.device : undefined;
     const cleanMailEmail = mailEmail.trim();
     const profilePromise = completeICloudSetupAndActivate({
-      icloudName: isAndroidTarget ? cleanMailName : icloudName.trim(),
-      icloudEmail: isAndroidTarget ? cleanMailEmail : icloudEmail.trim(),
+      icloudName: useEmailOnly ? cleanMailName : icloudName.trim(),
+      icloudEmail: useEmailOnly ? cleanMailEmail : icloudEmail.trim(),
       mailEmail: cleanMailEmail,
       mailName: cleanMailName,
       avatarDataUrl,
@@ -333,8 +336,8 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
             </div>
             <p className="text-[10.5px] text-zinc-300 leading-snug">
               {isAndroidActivate
-                ? `Select which apps and data to keep and add to this new ${modelLabel}. Next, you'll sign in with your Google Email (@gmail.com).`
-                : `Select which apps and data to keep and add to this new iPhone. Next, you'll sign in with an iCloud & Email account.`}
+                ? `Select which apps and data to keep and add to this new ${modelLabel}. Your Gmail account carries over automatically.`
+                : `Select which apps and data to keep and add to this new iPhone. Your existing Gmail account carries over automatically — no new iCloud profile needed.`}
             </p>
             <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/10 text-[10px] text-amber-200 font-medium">
               <ImageIcon className="w-3.5 h-3.5 shrink-0" />
@@ -503,8 +506,9 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
 
   // 2. Post-Reset / Add Account / Activate Device Setup Assistant Wizard
   const canCancel = mode.source === 'add_icloud' && !!onCancelAddICloud;
-  const isFirstWizardStep = isAndroidTarget ? step === 'email' : step === 'icloud';
-  const wizardStepsList = isAndroidTarget
+  const skipICloudWizardStep = isAndroidTarget || mode.source === 'activate_iphone';
+  const isFirstWizardStep = skipICloudWizardStep ? step === 'email' : step === 'icloud';
+  const wizardStepsList = skipICloudWizardStep
     ? (['email', 'email_name'] as const)
     : (['icloud', 'email', 'email_name'] as const);
 

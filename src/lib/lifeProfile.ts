@@ -123,10 +123,9 @@ export function getMaxDobForAge17(): string {
 export function isValidEmailForPlatform(email: string, platform: 'android' | 'ios'): boolean {
   const lower = email.trim().toLowerCase();
   if (!lower.includes('@') || lower.length < 5) return false;
-  if (platform === 'android') {
-    return lower.endsWith('@gmail.com') && lower.indexOf('@') > 0;
-  }
-  return lower.endsWith('@icloud.com') && lower.indexOf('@') > 0;
+  if (lower.endsWith('@gmail.com') && lower.indexOf('@') > 0) return true;
+  if (platform === 'ios' && lower.endsWith('@icloud.com') && lower.indexOf('@') > 0) return true;
+  return false;
 }
 
 function generateSalt(): string {
@@ -439,8 +438,7 @@ export async function registerLifeAccount(params: {
     return { ok: false, error: `Minimum age is 17 years old (calculated age: ${age}).` };
   }
   if (!isValidEmailForPlatform(email, params.platform)) {
-    const reqDomain = params.platform === 'android' ? '@gmail.com' : '@icloud.com';
-    return { ok: false, error: `Please enter a valid ${reqDomain} email address.` };
+    return { ok: false, error: 'Please enter a valid @gmail.com email address.' };
   }
   if (!params.password || params.password.length < 6) {
     return { ok: false, error: 'Password must be at least 6 characters long.' };
@@ -518,8 +516,8 @@ export async function registerLifeAccount(params: {
   window.dispatchEvent(
     new CustomEvent('send_virtual_mail', {
       detail: {
-        sender: params.platform === 'android' ? 'Google Account' : 'iCloud Mail',
-        senderEmail: params.platform === 'android' ? 'no-reply@accounts.google.com' : 'noreply@icloud.com',
+        sender: email.endsWith('@icloud.com') ? 'iCloud Mail' : 'Google Account',
+        senderEmail: email.endsWith('@icloud.com') ? 'noreply@icloud.com' : 'no-reply@accounts.google.com',
         toName: profile.fullName,
         toEmail: profile.email,
         subject: `Welcome to your new account, ${firstName}!`,

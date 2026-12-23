@@ -192,6 +192,16 @@ function isGlobalReservedKey(k: string): boolean {
   if (k === 'active_computer_system_v1' || k.startsWith('computer_system_') || k.startsWith('comp_')) {
     return true;
   }
+  if (
+    k === 'life_active_email' ||
+    k === 'life_active_profile_v1' ||
+    k === 'life_local_accounts_index_v1' ||
+    k.startsWith('life_profile_avatar_') ||
+    k === 'foodoraCheckoutSession' ||
+    k.startsWith('foodora_')
+  ) {
+    return true;
+  }
   return false;
 }
 

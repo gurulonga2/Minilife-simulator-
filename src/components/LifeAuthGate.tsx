@@ -39,8 +39,8 @@ export const LifeAuthGate: React.FC<LifeAuthGateProps> = ({
 }) => {
   const { isAndroid } = useHardwareState();
   const platform: 'android' | 'ios' = isAndroid ? 'android' : 'ios';
-  const emailDomain = platform === 'android' ? '@gmail.com' : '@icloud.com';
-  const accountLabel = platform === 'android' ? 'Gmail' : 'iCloud';
+  const emailDomain = '@gmail.com';
+  const accountLabel = 'Gmail';
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [firstName, setFirstName] = useState('');
@@ -141,17 +141,17 @@ export const LifeAuthGate: React.FC<LifeAuthGateProps> = ({
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/75">
-              {isAndroid ? 'Android Profile Setup' : 'iCloud Profile Setup'}
+              {isAndroid ? 'Android Profile Setup' : 'Account Setup'}
             </p>
             <h1 className="text-lg font-extrabold tracking-tight leading-tight">
-              {mode === 'register' ? 'Create Your Account' : `Sign in with ${accountLabel}`}
+              {mode === 'register' ? 'Create Your Account' : 'Sign in with Gmail'}
             </h1>
           </div>
         </div>
         <p className="text-[11px] text-white/85 leading-relaxed">
           {mode === 'register'
-            ? `Register once with your ${accountLabel} (${emailDomain}). All balances start at ₦0 and your profile syncs across sessions.`
-            : `Enter your existing ${accountLabel} email and password to restore your profile, balances, and items.`}
+            ? 'Register once with your Gmail (@gmail.com). All balances start at ₦0 and your account works across Android and iOS devices.'
+            : 'Enter the Gmail address you used to register and your password to access your profile, balances, and switch phones in Storage.'}
         </p>
 
         {/* Mode toggle */}
@@ -305,8 +305,8 @@ export const LifeAuthGate: React.FC<LifeAuthGateProps> = ({
           </div>
           <p className="text-[9.5px] text-zinc-500 mt-1">
             {mode === 'register'
-              ? `Must end in ${emailDomain}. You can also type just your username.`
-              : `Enter your ${accountLabel} email to load your saved profile.`}
+              ? 'Must end in @gmail.com. You can also type just your username.'
+              : 'Enter your registered Gmail (or existing email) to load your saved profile.'}
           </p>
         </div>
 
@@ -366,7 +366,7 @@ export const LifeAuthGate: React.FC<LifeAuthGateProps> = ({
                 : 'Signing In...'
               : mode === 'register'
               ? 'Create Account & Enter'
-              : `Sign In to ${accountLabel}`}
+              : 'Sign In'}
           </span>
           {!submitting && <ArrowRight className="w-4 h-4" />}
         </button>
