@@ -137,13 +137,13 @@ export const AdminPortalPage: React.FC = () => {
   const [prodAndroidBattery, setProdAndroidBattery] = useState(String(DEFAULT_ANDROID_BATTERY_MAH));
   const [prodAndroidSideFp, setProdAndroidSideFp] = useState(false);
   // System (Laptop / Desktop) spec
-  const [sysBrand, setSysBrand] = useState<SystemBrand>('Apple');
+  const [sysBrand, setSysBrand] = useState<SystemBrand>('iMac');
   const [sysWinVer, setSysWinVer] = useState<WindowsVersion>('Windows 11');
   const [sysStorage, setSysStorage] = useState<SystemStorageCapacity>('512GB');
-  const [sysColor, setSysColor] = useState<SystemColor>('Silver');
-  const [sysInputMode, setSysInputMode] = useState<SystemInputMode>('Trackpad');
-  const [sysBiometrics, setSysBiometrics] = useState<SystemBiometrics>('Fingerprint');
-  const [sysProcessor, setSysProcessor] = useState<SystemProcessor>('Apple M3 Pro');
+  const [sysColor, setSysColor] = useState<SystemColor>('silver');
+  const [sysInputMode, setSysInputMode] = useState<SystemInputMode>('touch-and-mouse');
+  const [sysBiometrics, setSysBiometrics] = useState<SystemBiometrics>('fingerprint');
+  const [sysProcessor, setSysProcessor] = useState<SystemProcessor>('Intel Core i7');
   const [savingProd, setSavingProd] = useState(false);
 
   // Settings Password Change State
@@ -328,7 +328,7 @@ export const AdminPortalPage: React.FC = () => {
     const systemSpec: ComputerSystemSpec | undefined = isSystem
       ? normalizeComputerSystemSpec({
           brand: sysBrand,
-          windowsVersion: sysBrand === 'Apple' ? undefined : sysWinVer,
+          osName: sysBrand === 'iMac' ? 'macOS' : sysWinVer,
           storage: sysStorage,
           color: sysColor,
           inputMode: sysInputMode,
@@ -391,7 +391,22 @@ export const AdminPortalPage: React.FC = () => {
       showNotice('success', `Published "${trimmed}" live to Shopit for all players.`);
     } catch (err) {
       console.error(err);
-      showNotice('error', 'Failed to publish product to Firebase.');
+      let detail = 'Failed to publish product to Firebase.';
+      try {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const parsed = rawMsg.startsWith('{') ? JSON.parse(rawMsg) : null;
+        const inner = String(parsed?.error || rawMsg);
+        if (inner.toLowerCase().includes('maximum allowed size') || inner.toLowerCase().includes('exceeds the maximum')) {
+          detail = 'Images are too large for Firebase. Try fewer or smaller photos.';
+        } else if (inner.toLowerCase().includes('permission')) {
+          detail = 'Firebase permission denied. Check Firestore security rules.';
+        } else if (inner.toLowerCase().includes('quota')) {
+          detail = 'Firebase daily quota exceeded. Please try again later.';
+        } else if (inner) {
+          detail = `Failed to publish: ${inner.slice(0, 140)}`;
+        }
+      } catch {}
+      showNotice('error', detail);
     } finally {
       setSavingProd(false);
     }
@@ -1004,29 +1019,69 @@ export const AdminPortalPage: React.FC = () => {
 
                   {prodElectronicsType === 'system' && (
                     <div className="grid grid-cols-2 gap-2">
-                      <select value={sysBrand} onChange={(e) => setSysBrand(e.target.value as SystemBrand)} className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
-                        {SYSTEM_BRAND_OPTIONS.map((b) => <option key={b} value={b}>{b}</option>)}
+                      <select
+                        value={sysBrand}
+                        onChange={(e) => setSysBrand(e.target.value as SystemBrand)}
+                        className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      >
+                        {SYSTEM_BRAND_OPTIONS.map((b) => (
+                          <option key={b} value={b}>{b}</option>
+                        ))}
                       </select>
-                      {sysBrand !== 'Apple' && (
-                        <select value={sysWinVer} onChange={(e) => setSysWinVer(e.target.value as WindowsVersion)} className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
-                          {WINDOWS_VERSION_OPTIONS.map((w) => <option key={w} value={w}>{w}</option>)}
+                      {sysBrand !== 'iMac' && (
+                        <select
+                          value={sysWinVer}
+                          onChange={(e) => setSysWinVer(e.target.value as WindowsVersion)}
+                          className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                        >
+                          {WINDOWS_VERSION_OPTIONS.map((w) => (
+                            <option key={w} value={w}>{w}</option>
+                          ))}
                         </select>
                       )}
-                      <select value={sysStorage} onChange={(e) => setSysStorage(e.target.value as SystemStorageCapacity)} className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
-                        {SYSTEM_STORAGE_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+                      <select
+                        value={sysStorage}
+                        onChange={(e) => setSysStorage(e.target.value as SystemStorageCapacity)}
+                        className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      >
+                        {SYSTEM_STORAGE_OPTIONS.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
                       </select>
-                      <select value={sysColor} onChange={(e) => setSysColor(e.target.value as SystemColor)} className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
-                        {SYSTEM_COLOR_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+                      <select
+                        value={sysColor}
+                        onChange={(e) => setSysColor(e.target.value as SystemColor)}
+                        className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      >
+                        {SYSTEM_COLOR_OPTIONS.map((c) => (
+                          <option key={c.id} value={c.id}>{c.label}</option>
+                        ))}
                       </select>
-                      <select value={sysInputMode} onChange={(e) => setSysInputMode(e.target.value as SystemInputMode)} className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
-                        <option value="Trackpad">Trackpad</option>
-                        <option value="Mouse">Mouse</option>
+                      <select
+                        value={sysInputMode}
+                        onChange={(e) => setSysInputMode(e.target.value as SystemInputMode)}
+                        className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      >
+                        <option value="touch-and-mouse">Touch &amp; Mouse</option>
+                        <option value="mouse-only">Mouse Only</option>
                       </select>
-                      <select value={sysBiometrics} onChange={(e) => setSysBiometrics(e.target.value as SystemBiometrics)} className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
-                        {SYSTEM_BIOMETRICS_OPTIONS.map((b) => <option key={b} value={b}>{b}</option>)}
+                      <select
+                        value={sysBiometrics}
+                        onChange={(e) => setSysBiometrics(e.target.value as SystemBiometrics)}
+                        className="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      >
+                        {SYSTEM_BIOMETRICS_OPTIONS.map((b) => (
+                          <option key={b.id} value={b.id}>{b.label}</option>
+                        ))}
                       </select>
-                      <select value={sysProcessor} onChange={(e) => setSysProcessor(e.target.value as SystemProcessor)} className="col-span-2 px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
-                        {SYSTEM_PROCESSOR_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+                      <select
+                        value={sysProcessor}
+                        onChange={(e) => setSysProcessor(e.target.value as SystemProcessor)}
+                        className="col-span-2 px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      >
+                        {SYSTEM_PROCESSOR_OPTIONS.map((p) => (
+                          <option key={p.id} value={p.id}>{p.id} ({p.speedLabel})</option>
+                        ))}
                       </select>
                     </div>
                   )}
@@ -1104,8 +1159,8 @@ export const AdminPortalPage: React.FC = () => {
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-14 h-14 rounded-xl bg-slate-800 overflow-hidden flex items-center justify-center shrink-0">
-                          {p.image ? (
-                            <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
+                          {p.image || p.images?.[0] ? (
+                            <img src={p.image || p.images?.[0]} alt={p.name} className="w-full h-full object-cover" />
                           ) : (
                             <ImageIcon className="w-5 h-5 text-slate-500" />
                           )}

@@ -282,8 +282,14 @@ export async function compressDataUrlsForFirestore(dataUrls: string[], maxTotalB
   let runningBytes = 0;
   for (let i = 0; i < count; i++) {
     const compressed = await compressOne(dataUrls[i], targetMaxDim, startQuality);
-    if (runningBytes + compressed.length > 820_000 && results.length > 0) {
+    if (runningBytes + compressed.length > 620_000 && results.length > 0) {
       break;
+    }
+    if (i === 0 && compressed.length > 620_000) {
+      const tiny = await compressOne(dataUrls[i], 420, 0.45);
+      results.push(tiny);
+      runningBytes += tiny.length;
+      continue;
     }
     results.push(compressed);
     runningBytes += compressed.length;
@@ -295,14 +301,60 @@ export async function compressDataUrlsForFirestore(dataUrls: string[], maxTotalB
 // Live Polanco Motors Inventory (Firestore: polanco_cars)
 // =========================================================================
 
-function stripUndefinedFields<T extends Record<string, any>>(obj: T): T {
-  const out: Record<string, any> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) {
-      out[k] = v;
-    }
+function stripUndefinedFields<T>(obj: T): T {
+  if (Array.isArray(obj)) {
+    return obj
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedFields(item)) as unknown as T;
   }
-  return out as T;
+  if (obj !== null && typeof obj === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedFields(v);
+      }
+    }
+    return out as T;
+  }
+  return obj;
+}
+
+function estimatePayloadBytes(obj: unknown): number {
+  try {
+    return new Blob([JSON.stringify(obj)]).size;
+  } catch {
+    return JSON.stringify(obj).length * 2;
+  }
+}
+
+async function createCoverThumbnail(src: string): Promise<string> {
+  if (!src || !src.startsWith('data:image/')) return src || '';
+  if (src.length <= 45_000) return src;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(src.length <= 90_000 ? src : '');
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, 260 / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve('');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const thumb = canvas.toDataURL('image/jpeg', 0.52);
+        canvas.width = 0;
+        canvas.height = 0;
+        resolve(thumb);
+      } catch {
+        resolve('');
+      }
+    };
+    img.src = src;
+  });
 }
 
 export function subscribeToPolancoCarsLive(
@@ -364,13 +416,13 @@ export async function createPolancoCarInFirestore(
   rawImages: string[]
 ): Promise<PolancoVehicle> {
   const carId = vehicle.id || `car_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const compactImages = await compressDataUrlsForFirestore(rawImages, 680_000);
-  const imageIds = compactImages.map((_, idx) => `polanco_img_${carId}_${idx}`);
+  let compactImages = await compressDataUrlsForFirestore(rawImages, 560_000);
+  let imageIds = compactImages.map((_, idx) => `polanco_img_${carId}_${idx}`);
 
   // Also cache locally in IndexedDB right away
   await saveVehicleImagesToDB(carId, compactImages).catch(() => {});
 
-  const newCar: PolancoVehicle & { images: string[] } = {
+  let newCar: PolancoVehicle & { images: string[] } = stripUndefinedFields({
     id: carId,
     name: vehicle.name.trim(),
     carType: vehicle.carType,
@@ -382,11 +434,22 @@ export async function createPolancoCarInFirestore(
     imageIds,
     images: compactImages,
     createdAt: Date.now(),
-  };
+  });
+
+  while (estimatePayloadBytes(newCar) > 850_000 && compactImages.length > 1) {
+    compactImages = compactImages.slice(0, compactImages.length - 1);
+    imageIds = compactImages.map((_, idx) => `polanco_img_${carId}_${idx}`);
+    newCar = stripUndefinedFields({
+      ...newCar,
+      imageCount: compactImages.length,
+      imageIds,
+      images: compactImages,
+    });
+  }
 
   const path = `${POLANCO_CARS_COLLECTION}/${carId}`;
   try {
-    await setDoc(doc(db, POLANCO_CARS_COLLECTION, carId), stripUndefinedFields(newCar));
+    await setDoc(doc(db, POLANCO_CARS_COLLECTION, carId), newCar);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -429,9 +492,16 @@ export function subscribeToShopitProductsLive(
         const unitsVal = Number(data.units ?? data.stock ?? 0);
         if (unitsVal <= 0) return;
         const prodId = data.id || docSnap.id;
+        const resolvedImages = Array.isArray(data.images) && data.images.length > 0
+          ? data.images
+          : data.image
+            ? [data.image]
+            : [];
         remoteProducts.push({
           ...data,
           id: prodId,
+          image: data.image || resolvedImages[0] || '',
+          images: resolvedImages,
           units: unitsVal,
           stock: unitsVal,
           createdAt: Number(data.createdAt || Date.now()),
@@ -457,14 +527,35 @@ export async function createShopitProductInFirestore(
   product: ShopitProduct,
   rawImages: string[]
 ): Promise<ShopitProduct> {
-  const compactImages = await compressDataUrlsForFirestore(rawImages, 680_000);
-  const primaryImage = compactImages[0] || product.image;
-  const payload: ShopitProduct = stripUndefinedFields({
+  const compactImages = await compressDataUrlsForFirestore(rawImages, 560_000);
+  const fullCover = compactImages[0] || product.image || '';
+  const smallCover = await createCoverThumbnail(fullCover);
+
+  let safeImages = compactImages.length > 0 ? [...compactImages] : (smallCover ? [smallCover] : []);
+  let payload: ShopitProduct = stripUndefinedFields({
     ...product,
-    image: primaryImage,
-    images: compactImages.length > 0 ? compactImages : [primaryImage],
+    image: smallCover || (safeImages[0]?.length <= 120_000 ? safeImages[0] : ''),
+    images: safeImages,
     createdAt: product.createdAt || Date.now(),
   });
+
+  // Strictly guarantee Firestore doc payload stays well below the 1 MiB (1,048,576 byte) limit
+  while (estimatePayloadBytes(payload) > 850_000 && safeImages.length > 1) {
+    safeImages = safeImages.slice(0, safeImages.length - 1);
+    payload = stripUndefinedFields({
+      ...payload,
+      images: safeImages,
+    });
+  }
+
+  if (estimatePayloadBytes(payload) > 900_000) {
+    const emergencyImages = await compressDataUrlsForFirestore(safeImages.slice(0, 1), 350_000);
+    payload = stripUndefinedFields({
+      ...payload,
+      image: emergencyImages[0] || '',
+      images: emergencyImages,
+    });
+  }
 
   const path = `${SHOPIT_PRODUCTS_COLLECTION}/${payload.id}`;
   try {
@@ -473,7 +564,10 @@ export async function createShopitProductInFirestore(
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 
-  return payload;
+  return {
+    ...payload,
+    image: fullCover || payload.image,
+  };
 }
 
 export async function deleteShopitProductInFirestore(productId: string): Promise<void> {
