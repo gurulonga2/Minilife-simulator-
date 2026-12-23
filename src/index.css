@@ -1,0 +1,128 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Pure GPU-composited iOS animations (transform & opacity only, 240-280ms cubic-bezier) */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale3d(0.95, 0.95, 1);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+@keyframes slideInDrawerLeft {
+  from {
+    opacity: 0.92;
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes jiggle {
+  0% { transform: rotate(-1deg) translate3d(0, -0.5px, 0); }
+  50% { transform: rotate(1.2deg) translate3d(0, 0.5px, 0); }
+  100% { transform: rotate(-1deg) translate3d(0, -0.5px, 0); }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-scaleIn {
+  animation: scaleIn 250ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-drawerInLeft {
+  animation: slideInDrawerLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-jiggle {
+  animation: jiggle 0.28s ease-in-out infinite;
+}
+
+.animate-spin-slow {
+  animation: spin 8s linear infinite;
+}
+
+/* 120Hz Feed & Chat Paint Helpers (content-visibility: visible prevents collapsed heights in DOM screenshots) */
+.feed-card-opt {
+  content-visibility: visible;
+}
+
+.poster-card-opt {
+  content-visibility: visible;
+}
+
+.chat-bubble-opt {
+  content-visibility: visible;
+}
+
+.ios-gpu-layer {
+  will-change: transform, opacity;
+  transform: translateZ(0);
+}
+
+/* Native hardware-accelerated scrolling inside all simulated iOS apps */
+#active_app_viewport,
+#active_app_window,
+.app-window,
+.app-window > * {
+  min-height: 0;
+}
+
+#iphone17_screen [class*="overflow-y-auto"],
+#iphone17_screen [class*="overflow-auto"] {
+  min-height: 0;
+  overscroll-behavior-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+
+#iphone17_screen [class*="overflow-x-auto"] {
+  overscroll-behavior-x: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+
+#iphone17_screen [class*="overflow-x-auto"][class*="overflow-y-auto"],
+#iphone17_screen [class*="overflow-auto"] {
+  touch-action: pan-x pan-y;
+}
+
+/* Scrollbar styling for a native look in lists */
+::-webkit-scrollbar {
+  width: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(156, 163, 175, 0.45);
+}

@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "users": {
+      "title": "Users",
+      "description": "Registered iMessage user profiles",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "handle": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "onlineStatus": { "type": "string", "enum": ["online", "offline"] },
+        "lastSeen": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "storageNumber": { "type": "string" }
+      },
+      "required": ["uid", "displayName", "phoneNumber"]
+    },
+    "contacts": {
+      "title": "User Contacts",
+      "description": "User's active saved contact subcollection or reference list",
+      "type": "object",
+      "properties": {
+        "contactUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "handle": { "type": "string" },
+        "addedAt": { "type": "number" }
+      },
+      "required": ["contactUid"]
+    },
+    "messages": {
+      "title": "Messages",
+      "description": "Chat messages between users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "threadId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "text": { "type": "string" },
+        "image": { "type": "string" },
+        "status": { "type": "string", "enum": ["sent", "delivered", "read"] },
+        "read": { "type": "boolean" },
+        "timestamp": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "deletedBy": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["threadId", "senderUid", "recipientUid", "status", "createdAt"]
+    },
+    "groups": {
+      "title": "Group Chats",
+      "description": "Group chat rooms with member list and permissions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "isGroup": { "type": "boolean" },
+        "groupName": { "type": "string" },
+        "groupPhotoURL": { "type": "string" },
+        "members": { "type": "array", "items": { "type": "string" } },
+        "adminUid": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["groupName", "members", "adminUid"]
+    },
+    "pending_transactions": {
+      "title": "Pending Checkout Transactions",
+      "description": "Transactions awaiting receipt attachment for Shopit checkout release",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "currency": { "type": "string" },
+        "amount": { "type": "number" },
+        "destinationAccountName": { "type": "string" },
+        "destinationAccountNumber": { "type": "string" },
+        "bankGateway": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "verified", "completed"] },
+        "receiptUrl": { "type": "string" },
+        "receiptFileName": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "amount", "status", "createdAt"]
+    },
+    "products": {
+      "title": "Shopit Products",
+      "description": "Global marketplace products catalog",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "usdPrice": { "type": "number" },
+        "category": { "type": "string" },
+        "units": { "type": "number" },
+        "stock": { "type": "number" },
+        "image": { "type": "string" },
+        "description": { "type": "string" },
+        "rating": { "type": "number" },
+        "creatorUid": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["name", "usdPrice", "category", "units", "creatorUid"]
+    },
+    "user_storage": {
+      "title": "User Storage Items",
+      "description": "Products stored in user's personal storage vault",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "productId": { "type": "string" },
+        "name": { "type": "string" },
+        "usdPrice": { "type": "number" },
+        "category": { "type": "string" },
+        "quantity": { "type": "number" },
+        "image": { "type": "string" },
+        "description": { "type": "string" },
+        "purchaseDate": { "type": "string" }
+      },
+      "required": ["name", "quantity"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "users",
+      "description": "User profiles"
+    },
+    "/users/{userId}/storage/{itemId}": {
+      "schema": "user_storage",
+      "description": "User storage items subcollection"
+    },
+    "/messages/{messageId}": {
+      "schema": "messages",
+      "description": "Direct and group messages"
+    },
+    "/groups/{groupId}": {
+      "schema": "groups",
+      "description": "Group chat documents"
+    },
+    "/pending_transactions/{txId}": {
+      "schema": "pending_transactions",
+      "description": "Pending checkout transfer validation records"
+    },
+    "/products/{productId}": {
+      "schema": "products",
+      "description": "Marketplace product listings"
+    }
+  }
+}
