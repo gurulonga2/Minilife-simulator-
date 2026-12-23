@@ -332,7 +332,7 @@ export const PolancoMotorsApp: React.FC<PolancoMotorsAppProps> = ({
             </button>
           </div>
           <p className={`text-[10.5px] leading-relaxed ${subText}`}>
-            Dispatched to <strong>The Garage</strong> ({purchasedSuccessCar.deliveryDays === 1 ? '24h Local' : '72h Import'} delivery) and receipt sent to Gmail.
+            Dispatched to <strong>The Garage</strong> (2h delivery) and receipt sent to Gmail.
           </p>
           {setActiveApp && (
             <div className="flex gap-2 pt-0.5">
@@ -458,7 +458,7 @@ export const PolancoMotorsApp: React.FC<PolancoMotorsAppProps> = ({
                   <span className={subText}>Estimated Delivery Time</span>
                   <span className="font-bold flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-amber-500" />
-                    {selectedVehicle.country === 'Abroad' ? '72 Hours (3 Days)' : '24 Hours (1 Day)'}
+                    2 Hours (Express Delivery)
                   </span>
                 </div>
               </div>
@@ -521,13 +521,13 @@ export const PolancoMotorsApp: React.FC<PolancoMotorsAppProps> = ({
                   <Car className="w-10 h-10 mx-auto text-amber-500/60" />
                   <h3 className="text-sm font-bold">No Vehicles Available</h3>
                   <p className={`text-xs leading-relaxed ${subText}`}>
-                    Open <strong>Settings → Polanco Admin</strong> to upload cars to{' '}
+                    No vehicles are currently listed in{' '}
                     {countryFilter === 'all'
                       ? 'the showroom'
                       : countryFilter === 'Abroad'
                         ? 'Foreign Cars'
                         : 'Local Cars'}
-                    .
+                    . Check back soon.
                   </p>
                 </div>
               ) : (

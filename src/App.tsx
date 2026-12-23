@@ -61,6 +61,11 @@ import {
   readActiveLifeProfile,
   scheduleSyncProfileToFirebase,
 } from './lib/lifeProfile';
+import {
+  testFirestoreConnection,
+  subscribeToPolancoCarsLive,
+  subscribeToShopitProductsLive,
+} from './lib/adminPortal';
 
 export default function App() {
   const [activeApp, setActiveApp] = useState<string | null>(null);
@@ -203,8 +208,14 @@ export default function App() {
       onEvictionCheck: () => evaluatePresidentEvictionRef.current(),
     });
 
+    void testFirestoreConnection();
+    const unsubPolancoLive = subscribeToPolancoCarsLive();
+    const unsubShopitLive = subscribeToShopitProductsLive();
+
     return () => {
       stopScheduler();
+      unsubPolancoLive();
+      unsubShopitLive();
     };
   }, []);
 

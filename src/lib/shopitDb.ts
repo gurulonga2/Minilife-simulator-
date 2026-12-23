@@ -95,8 +95,10 @@ export interface ShopitDeliveryOrder {
   paymentMethod: string;
   purchasedAt: number;
   shipToNigeriaDays: number | null;
+  shipToNigeriaHours?: number | null;
   arrivesNigeriaAt: number | null;
   deliveryWorkingDays: number;
+  deliveryHours?: number;
   deliveredAt: number;
   arrivalEmailSent: boolean;
   delivered: boolean;
@@ -320,6 +322,10 @@ export async function buyShopitProductsInIDB(
   }
 
   await saveShopitProductsToIDB(next);
+  // Decrement stock live in Firestore so all players see updated inventory
+  void import('./adminPortal')
+    .then((m) => m.buyShopitProductsInFirestore(items))
+    .catch(() => {});
 }
 
 export async function saveShopitPendingTransactionToIDB(
@@ -614,16 +620,12 @@ export function createShopitDeliveryOrderFromPurchase(params: {
       ? Number((params.subtotal + deliveryFee).toFixed(2))
       : Math.round(params.subtotal + deliveryFee));
 
-  // USD products take 2-3 days to ship to Nigeria before local 3-5 working days countdown starts.
-  // Naira products start counting 3-5 working days immediately (skipping weekends).
-  const shipToNigeriaDays = isUSD ? (Math.random() < 0.5 ? 2 : 3) : null;
-  const arrivesNigeriaAt =
-    isUSD && shipToNigeriaDays !== null
-      ? nowSim + shipToNigeriaDays * 86_400_000
-      : null;
-  const deliveryWorkingDays = 3 + Math.floor(Math.random() * 3); // 3, 4, or 5 working days
-  const countdownBaseMs = arrivesNigeriaAt !== null ? arrivesNigeriaAt : nowSim;
-  const deliveredAt = addWorkingDays(countdownBaseMs, deliveryWorkingDays);
+  // USD (international) products deliver in 5 hours (arriving in Nigeria after 2.5 hours).
+  // NGN (local) products deliver in 2–3 hours.
+  const shipToNigeriaHours = isUSD ? 2.5 : null;
+  const arrivesNigeriaAt = isUSD ? nowSim + 2.5 * 3_600_000 : null;
+  const deliveryHours = isUSD ? 5 : Math.random() < 0.5 ? 2 : 3;
+  const deliveredAt = nowSim + deliveryHours * 3_600_000;
 
   const normalizedItems = params.items.map((it: any) => {
     const { images: _dropImages, img: _dropImg, ...compactIt } = it || {};
@@ -648,9 +650,11 @@ export function createShopitDeliveryOrderFromPurchase(params: {
     totalPaid,
     paymentMethod: params.paymentMethod,
     purchasedAt: nowSim,
-    shipToNigeriaDays,
+    shipToNigeriaDays: 0,
+    shipToNigeriaHours,
     arrivesNigeriaAt,
-    deliveryWorkingDays,
+    deliveryWorkingDays: 0,
+    deliveryHours,
     deliveredAt,
     arrivalEmailSent: !isUSD,
     delivered: false,
@@ -897,17 +901,26 @@ export function processShopitDeliveriesTick(nowSim = getSimulatedTime()): void {
   const userName = localStorage.getItem('mail_user_name') || 'Edward Azubuike';
 
   for (const ord of arrivedOrders) {
-    const etaDate = new Date(ord.deliveredAt).toLocaleDateString([], {
-      weekday: 'short',
+    const etaDate = new Date(ord.deliveredAt).toLocaleString([], {
       month: 'short',
       day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     });
     const itemLines = formatShopitOrderLineSummary(ord.items);
+    const transitLabel =
+      ord.shipToNigeriaHours != null
+        ? `${ord.shipToNigeriaHours} hours`
+        : `${ord.shipToNigeriaDays || 2.5} hours`;
+    const remainingLabel =
+      ord.deliveryHours != null
+        ? `${Math.max(1, ord.deliveryHours - (ord.shipToNigeriaHours ?? 2.5))} hours`
+        : '2.5 hours';
 
     pushSystemNotification({
       appName: 'Shopit',
       title: 'Shipment Arrived in Nigeria',
-      messagePreview: `Order ${ord.orderNumber} arrived in Nigeria! Local delivery begins (${ord.deliveryWorkingDays} working days).`,
+      messagePreview: `Order ${ord.orderNumber} arrived in Nigeria! Final delivery in ~${remainingLabel}.`,
       createdAt: nowSim,
     });
 
@@ -921,8 +934,8 @@ export function processShopitDeliveriesTick(nowSim = getSimulatedTime()): void {
             toName: userName,
             toEmail: userEmail,
             subject: `Your Shopit Order Has Arrived in Nigeria (${ord.orderNumber})`,
-            preview: `Shipped to Nigeria in ${ord.shipToNigeriaDays} days. Local delivery (${ord.deliveryWorkingDays} working days) starts now.`,
-            body: `Hi ${userName},\n\nGreat news! Your international Shopit order (${ord.orderNumber}) has officially arrived in Nigeria after ${ord.shipToNigeriaDays} days of international transit.\n\nLocal delivery countdown has now started and will arrive within ${ord.deliveryWorkingDays} working days (estimated delivery: ${etaDate}, excluding weekends).\n\nItems in shipment:\n${itemLines}\n\nYou will receive another email as soon as your package is delivered to your Storage App.\n\nShopit Global Logistics`,
+            preview: `Cleared international transit in ${transitLabel}. Arriving in ~${remainingLabel}.`,
+            body: `Hi ${userName},\n\nGreat news! Your international Shopit order (${ord.orderNumber}) has arrived in Nigeria after ${transitLabel} of international transit.\n\nFinal local delivery is underway (estimated arrival: ${etaDate}).\n\nItems in shipment:\n${itemLines}\n\nYou will receive another email as soon as your package is delivered to your Storage App.\n\nShopit Global Logistics`,
           },
         })
       );

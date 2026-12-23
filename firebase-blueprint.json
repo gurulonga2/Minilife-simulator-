@@ -140,6 +140,36 @@
         "updatedAt": { "type": "number" }
       },
       "required": ["email", "firstName", "lastName", "dob", "age", "passwordHash"]
+    },
+    "polanco_cars": {
+      "title": "Polanco Motors Vehicles",
+      "description": "Shared live dealership vehicle inventory managed from /admin and visible to all players",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "carType": { "type": "string" },
+        "condition": { "type": "string", "enum": ["Used", "Brand New"] },
+        "country": { "type": "string", "enum": ["Abroad", "Nigeria"] },
+        "description": { "type": "string" },
+        "price": { "type": "number" },
+        "imageCount": { "type": "number" },
+        "imageIds": { "type": "array", "items": { "type": "string" } },
+        "images": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "name", "carType", "condition", "country", "price"]
+    },
+    "admin_config": {
+      "title": "Admin Portal Configuration",
+      "description": "Salted SHA-256 admin portal password hash managed from /admin Settings",
+      "type": "object",
+      "properties": {
+        "passwordHash": { "type": "string" },
+        "passwordSalt": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["passwordHash", "passwordSalt"]
     }
   },
   "firestore": {
@@ -165,7 +195,15 @@
     },
     "/products/{productId}": {
       "schema": "products",
-      "description": "Marketplace product listings"
+      "description": "Live shared Shopit marketplace product listings"
+    },
+    "/polanco_cars/{carId}": {
+      "schema": "polanco_cars",
+      "description": "Live shared Polanco Motors vehicle listings"
+    },
+    "/admin_config/{configId}": {
+      "schema": "admin_config",
+      "description": "Admin portal configuration and password hash"
     },
     "/life_profiles/{emailId}": {
       "schema": "life_profiles",

@@ -161,7 +161,6 @@ export interface IPhoneSettingsViewProps {
   onOpenHardware: () => void;
   onOpenReset: () => void;
   onOpenActionButton: () => void;
-  onOpenPolancoAdmin: () => void;
   onTriggerNotification: (title: string, msg: string) => void;
   addLog: (msg: string) => void;
 }
@@ -222,7 +221,6 @@ export const IPhoneSettingsView: React.FC<IPhoneSettingsViewProps> = ({
   onOpenHardware,
   onOpenReset,
   onOpenActionButton,
-  onOpenPolancoAdmin,
   onTriggerNotification,
   addLog,
 }) => {
@@ -1209,27 +1207,6 @@ export const IPhoneSettingsView: React.FC<IPhoneSettingsViewProps> = ({
               </button>
             )}
 
-            {matches('polanco admin cars dealership') && (
-              <button
-                id="settings_polanco_admin_menu_btn"
-                type="button"
-                onClick={onOpenPolancoAdmin}
-                className={`w-full px-4 py-2.5 flex items-center justify-between min-h-[48px] transition cursor-pointer ${rowHoverCls}`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-[30px] h-[30px] rounded-[8px] bg-zinc-900 text-amber-400 flex items-center justify-center shrink-0 border border-white/10">
-                    <Car className="w-[16px] h-[16px]" />
-                  </div>
-                  <span className="text-[15px] font-normal">Polanco Admin</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className={`text-[13px] ${subTextCls}`}>
-                    {readPolancoInventory().length} Cars
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-[#C7C7CC]" />
-                </div>
-              </button>
-            )}
           </div>
         )}
 

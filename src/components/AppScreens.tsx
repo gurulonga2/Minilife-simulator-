@@ -70,7 +70,6 @@ import { IMessageApp } from './IMessageApp';
 import { BTCgoApp } from './BTCgoApp';
 import { GobetApp } from './GobetApp';
 import { WhatsAppApp } from './WhatsAppApp';
-import { PolancoAdminModal } from './PolancoAdminModal';
 import { PolancoMotorsApp } from './PolancoMotorsApp';
 import { GarageApp } from './GarageApp';
 import { NetflixApp } from './NetflixApp';
@@ -645,7 +644,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   type PasscodeFormat = '4-digit' | '6-digit' | 'custom-numeric' | 'custom-alphanumeric';
   const [isFaceIdPasscodeOpen, setIsFaceIdPasscodeOpen] = useState(false);
   const [isBatterySettingsOpen, setIsBatterySettingsOpen] = useState(false);
-  const [isPolancoAdminOpen, setIsPolancoAdminOpen] = useState(false);
   const [isHardwareUpgradeOpen, setIsHardwareUpgradeOpen] = useState(false);
   const [isActionButtonSettingsOpen, setIsActionButtonSettingsOpen] = useState(false);
   const [actionAppSearch, setActionAppSearch] = useState('');
@@ -1079,7 +1077,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     return () => window.removeEventListener('shopit_cart_updated', handleCartSync);
   }, []);
 
-  const [shopitTab, setShopitTab] = useState<'store' | 'cart' | 'orders' | 'admin' | 'settings'>('store');
+  const [shopitTab, setShopitTab] = useState<'store' | 'cart' | 'orders' | 'settings'>('store');
   const [shopitOrders, setShopitOrders] = useState<ShopitDeliveryOrder[]>(() => readShopitOrders());
   const [shopitCategory, setShopitCategory] = useState<string>('All');
   const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
@@ -5928,13 +5926,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               setActionAppSearch('');
               setIsActionButtonSettingsOpen(true);
             }}
-            onOpenPolancoAdmin={() => setIsPolancoAdminOpen(true)}
-            onTriggerNotification={onTriggerNotification}
-            addLog={addLog}
-          />
-          <PolancoAdminModal
-            isOpen={isPolancoAdminOpen}
-            onClose={() => setIsPolancoAdminOpen(false)}
             onTriggerNotification={onTriggerNotification}
             addLog={addLog}
           />
@@ -6586,26 +6577,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 </button>
               </>
             )}
-            <div className="border-t border-zinc-100" />
-            <button
-              id="settings_polanco_admin_menu_btn"
-              type="button"
-              onClick={() => setIsPolancoAdminOpen(true)}
-              className="w-full px-3.5 py-3 flex items-center justify-between hover:bg-zinc-50 active:bg-zinc-100 transition cursor-pointer min-h-[48px]"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-zinc-900 text-amber-400 flex items-center justify-center shrink-0">
-                  <Car className="w-4 h-4" />
-                </div>
-                <span className="text-xs font-semibold text-zinc-900">Polanco Admin</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-zinc-400">
-                <span className="text-[11px] font-medium">
-                  {readPolancoInventory().length} Cars
-                </span>
-                <ChevronRight className="w-4 h-4" />
-              </div>
-            </button>
           </div>
 
           {/* GIFT CARD CHECKER & VAULT SECTION */}
@@ -7065,13 +7036,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           </div>
         </div>
 
-        <PolancoAdminModal
-          isOpen={isPolancoAdminOpen}
-          onClose={() => setIsPolancoAdminOpen(false)}
-          onTriggerNotification={onTriggerNotification}
-          addLog={addLog}
-        />
-
         {isMultitaskPickerOpen && isSamsungZFold8 && foldUnfolded && (
           <div className="absolute inset-0 z-[90] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="w-full max-w-[300px] rounded-3xl bg-zinc-900 border border-white/15 p-4 space-y-3 text-left text-white shadow-2xl">
@@ -7527,10 +7491,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       });
       registerPurchasedSystemsImmediately(cart, orderCurrency, systemTime.getTime(), order.id);
 
-      const etaStr = new Date(order.deliveredAt).toLocaleDateString([], {
-        weekday: 'short',
+      const etaStr = new Date(order.deliveredAt).toLocaleString([], {
         month: 'short',
         day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
       });
 
       const exactAmountString = isPayingNGN ? `₦${cartTotalNGN.toLocaleString()}` : `$${cartTotalUSD.toLocaleString()}`;
@@ -7557,10 +7522,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         return `- ${it.name} [${originLabel}]${specNote} [Qty: ${qty} x ${singlePriceStr} = ${rowTotalStr}]`;
       }).join('\n');
 
+      const orderHours = order.deliveryHours ?? (orderCurrency === 'USD' ? 5 : 3);
+      const transitHours = order.shipToNigeriaHours ?? 2.5;
       const deliveryTimelineNote =
         orderCurrency === 'USD'
-          ? `1. International transit to Nigeria: ${order.shipToNigeriaDays} days (an email will notify you upon arrival in Nigeria).\n2. Local delivery (${order.deliveryWorkingDays} working days, excluding weekends) starts once it arrives in Nigeria (est. ${etaStr}).`
-          : `Your Naira order will be delivered within ${order.deliveryWorkingDays} working days (estimated delivery: ${etaStr}, excluding weekends). An email will be sent once delivered to your Storage App.`;
+          ? `1. International transit to Nigeria: ${transitHours} hours (an email will notify you upon arrival in Nigeria).\n2. Final delivery completes within ${orderHours} hours total (est. ${etaStr}).`
+          : `Your Naira order will be delivered within ${orderHours} hours (estimated delivery: ${etaStr}). An email will be sent once delivered to your Storage App.`;
 
       // Send transactional mail details
       window.dispatchEvent(new CustomEvent('send_virtual_mail', {
@@ -7579,8 +7546,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       onTriggerNotification(
         "Shopit Store",
         orderCurrency === 'USD'
-          ? `Paid ${exactAmountString}! Ships to Nigeria in ${order.shipToNigeriaDays} days.`
-          : `Paid ${exactAmountString}! Delivery in ${order.deliveryWorkingDays} working days (${etaStr}).`
+          ? `Paid ${exactAmountString}! International delivery in ${orderHours} hours (${etaStr}).`
+          : `Paid ${exactAmountString}! Delivery in ${orderHours} hours (${etaStr}).`
       );
 
       // Reset cart
@@ -7811,13 +7778,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               {activeDeliveringCount > 0 && (
                 <span className="px-1 rounded-full bg-amber-400 text-black text-[7px] font-black">{activeDeliveringCount}</span>
               )}
-            </button>
-            <button
-              id="shopit_tab_admin_btn"
-              onClick={() => { setShopitTab('admin'); }}
-              className={`px-1.5 py-1 rounded text-[7.5px] font-bold uppercase transition cursor-pointer ${shopitTab === 'admin' ? t.accentBg : 'text-zinc-400 hover:text-white'}`}
-            >
-              Admin
             </button>
             <button
               id="shopit_tab_settings_btn"
@@ -8124,7 +8084,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               <span className="text-[7px] bg-amber-500/15 text-amber-300 border border-amber-500/20 font-black font-mono tracking-wider py-0.5 px-2.5 rounded-full inline-block uppercase self-start">Delivery Logistics</span>
               <h3 className="text-xs font-black text-white mt-1">Order Shipments &amp; Timeline</h3>
               <p className={`text-[9px] leading-normal ${t.textMuted}`}>
-                NGN orders arrive in 3–5 working days (Mon–Fri). USD orders ship to Nigeria in 2–3 days first, then 3–5 working days after arrival.
+                NGN orders arrive in 2–3 hours. International (USD) orders arrive in 5 hours.
               </p>
             </div>
 
@@ -8135,18 +8095,32 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               </div>
             ) : (
               shopitOrders.map((ord) => {
-                const etaDate = new Date(ord.deliveredAt).toLocaleDateString([], {
-                  weekday: 'short',
+                const etaDate = new Date(ord.deliveredAt).toLocaleString([], {
                   month: 'short',
                   day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
                 });
                 const ngArrivalDate = ord.arrivesNigeriaAt
-                  ? new Date(ord.arrivesNigeriaAt).toLocaleDateString([], {
-                      weekday: 'short',
+                  ? new Date(ord.arrivesNigeriaAt).toLocaleString([], {
                       month: 'short',
                       day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
                     })
                   : null;
+                const ordHoursLabel =
+                  ord.deliveryHours != null
+                    ? `${ord.deliveryHours} hrs`
+                    : ord.deliveryWorkingDays > 0
+                      ? `${ord.deliveryWorkingDays} working days`
+                      : ord.currency === 'USD'
+                        ? '5 hrs'
+                        : '2–3 hrs';
+                const transitHoursLabel =
+                  ord.shipToNigeriaHours != null
+                    ? `${ord.shipToNigeriaHours} hrs`
+                    : `${ord.shipToNigeriaDays || 2.5}d`;
                 return (
                   <div key={ord.id} className={`p-3 rounded-2xl text-left space-y-2 ${t.bgCard}`}>
                     <div className="flex items-center justify-between gap-2">
@@ -8163,8 +8137,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                         {ord.delivered
                           ? 'Delivered'
                           : ord.status === 'out_for_delivery'
-                            ? `In Nigeria (${ord.deliveryWorkingDays}w days)`
-                            : `Shipping to NG (${ord.shipToNigeriaDays}d)`}
+                            ? `Out for Delivery (${ordHoursLabel})`
+                            : `In Transit (${transitHoursLabel})`}
                       </span>
                     </div>
                     <div className="text-[8.5px] text-zinc-300 whitespace-pre-line leading-relaxed">
@@ -8179,14 +8153,14 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       </div>
                       {ord.currency === 'USD' && ngArrivalDate && (
                         <div className="flex justify-between">
-                          <span>Nigeria Arrival ({ord.shipToNigeriaDays}d):</span>
+                          <span>Nigeria Arrival ({transitHoursLabel}):</span>
                           <span className={ord.arrivalEmailSent ? 'text-emerald-300' : 'text-amber-300'}>
                             {ngArrivalDate} {ord.arrivalEmailSent ? '✓' : ''}
                           </span>
                         </div>
                       )}
                       <div className="flex justify-between">
-                        <span>{ord.delivered ? 'Delivered On:' : `Est. Delivery (${ord.deliveryWorkingDays} working days):`}</span>
+                        <span>{ord.delivered ? 'Delivered On:' : `Est. Delivery (${ordHoursLabel}):`}</span>
                         <span className="text-white">{etaDate}</span>
                       </div>
                     </div>
@@ -8194,706 +8168,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 );
               })
             )}
-          </div>
-        ) : shopitTab === 'admin' ? (
-          /* Admin Catalog Portal View */
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 pb-8">
-            <div className={`p-4 rounded-2xl flex flex-col text-left space-y-1 ${t.bgCard}`}>
-              <span className="text-[7px] bg-[#00C37A]/15 text-[#00C37A] border border-[#00C37A]/20 font-black font-mono tracking-wider py-0.5 px-3 rounded-full inline-block uppercase self-start">Manager Terminal</span>
-              <h3 className="text-xs font-black text-white mt-1">Manage Catalog & Upload Products</h3>
-              <p className={`text-[9.5px] leading-normal ${t.textMuted}`}>Configure product parameters and upload high-fidelity references into persistent device registers in local storage.</p>
-            </div>
-
-            <form onSubmit={handleCreateProduct} className={`p-4 rounded-[24px] text-left space-y-3.5 shadow-xl ${t.bgCard}`}>
-              <h3 className="text-[10px] font-black uppercase tracking-wider border-b border-white/5 pb-2 flex items-center gap-1.5 text-white"><Sparkles className="w-3.5 h-3.5 text-amber-400" /> Create Custom Product Form</h3>
-
-              <div className="space-y-3 text-[10px]">
-                {/* Product Name */}
-                <div className="space-y-1 text-left">
-                  <label className="font-bold uppercase opacity-65 text-[7.5px] tracking-wider text-inherit">Product Name</label>
-                  <input
-                    id="shopit_add_name_input"
-                    type="text"
-                    required
-                    placeholder="e.g. Premium Fleece Jacket"
-                    value={newProdName}
-                    onChange={(e) => setNewProdName(e.target.value)}
-                    className={`w-full rounded-xl p-2.5 text-xs ${t.input}`}
-                  />
-                </div>
-
-                {/* Grid Price & Stock */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1 text-left">
-                    <label className="font-bold uppercase opacity-65 text-[7.5px] tracking-wider">Price / Currency</label>
-                    <div className="flex gap-1">
-                      <select
-                        id="shopit_add_currency_select"
-                        value={newProdCurrency}
-                        onChange={(e) => setNewProdCurrency(e.target.value as 'USD' | 'NGN')}
-                        className={`w-[52px] shrink-0 rounded-xl p-2 px-1 text-xs text-white border border-white/5 cursor-pointer bg-black/40 text-center`}
-                      >
-                        <option value="USD" className="bg-slate-900">$</option>
-                        <option value="NGN" className="bg-slate-900">₦</option>
-                      </select>
-                      <input
-                        id="shopit_add_price_input"
-                        type="number"
-                        required
-                        min="1"
-                        placeholder="e.g. 89"
-                        value={newProdPrice}
-                        onChange={(e) => setNewProdPrice(e.target.value)}
-                        className={`flex-1 rounded-xl p-2.5 text-xs ${t.input}`}
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1 text-left">
-                    <label className="font-bold uppercase opacity-65 text-[7.5px] tracking-wider">Initial Stock</label>
-                    <input
-                      id="shopit_add_stock_input"
-                      type="number"
-                      required
-                      min="1"
-                      placeholder="e.g. 15"
-                      value={newProdStock}
-                      onChange={(e) => setNewProdStock(e.target.value)}
-                      className={`w-full rounded-xl p-2.5 text-xs ${t.input}`}
-                    />
-                  </div>
-                </div>
-
-                {/* Category select - expanded to support Electronics Device options */}
-                <div className="space-y-1 text-left">
-                  <label className="font-bold uppercase opacity-65 text-[7.5px] tracking-wider">Category</label>
-                  <select
-                    id="shopit_add_cat_select"
-                    value={newProdCategory}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setNewProdCategory(val);
-                      if (val !== 'Electronics') {
-                        setNewProdElectronicsType('standard');
-                        setNewProdDeviceUsability('');
-                      }
-                    }}
-                    className={`w-full rounded-xl p-2.5 text-xs text-white ${t.input}`}
-                  >
-                    <option value="Clothes">Clothes</option>
-                    <option value="Electronics">Electronics</option>
-                    <option value="Cars">Cars</option>
-                    <option value="Food">Food</option>
-                    <option value="Beauty">Beauty</option>
-                    <option value="Collectibles">Collectibles</option>
-                  </select>
-                </div>
-
-                {/* Electronics -> Sub-type (Standard vs Device) */}
-                {newProdCategory === 'Electronics' && (
-                  <div className="space-y-2.5 p-3 rounded-2xl bg-black/25 border border-white/10 animate-fadeIn">
-                    <div className="space-y-1 text-left">
-                      <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Electronics Option</label>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {[
-                          { id: 'standard' as const, label: 'Standard Item' },
-                          { id: 'device' as const, label: 'Device' },
-                          { id: 'system' as const, label: 'System' },
-                        ].map((opt) => (
-                          <button
-                            key={opt.id}
-                            id={`shopit_electronics_type_${opt.id}`}
-                            type="button"
-                            onClick={() => {
-                              setNewProdElectronicsType(opt.id);
-                              if (opt.id !== 'device') setNewProdDeviceUsability('');
-                            }}
-                            className={`py-2 px-2 rounded-xl text-[9px] font-extrabold border transition cursor-pointer ${
-                              newProdElectronicsType === opt.id
-                                ? 'bg-indigo-600 text-white border-indigo-400 shadow'
-                                : 'bg-black/30 text-zinc-300 border-white/10 hover:bg-black/45'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* System (Laptop / Desktop) Configurator */}
-                    {newProdElectronicsType === 'system' && (
-                      <div className="space-y-2.5 pt-2 border-t border-white/10 animate-fadeIn">
-                        <div className="space-y-1 text-left">
-                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">System Brand</label>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {SYSTEM_BRAND_OPTIONS.map((brand) => (
-                              <button
-                                key={brand}
-                                type="button"
-                                onClick={() => setNewProdSysBrand(brand)}
-                                className={`py-1.5 px-2 rounded-xl text-[9px] font-extrabold border transition cursor-pointer ${
-                                  newProdSysBrand === brand
-                                    ? 'bg-sky-600 text-white border-sky-400'
-                                    : 'bg-black/30 text-zinc-300 border-white/10'
-                                }`}
-                              >
-                                {brand}
-                              </button>
-                            ))}
-                          </div>
-                          <p className="text-[7px] text-zinc-400">
-                            {newProdSysBrand === 'iMac'
-                              ? 'Runs macOS with iCloud support on new profiles.'
-                              : 'Runs Windows (Win 7–9 have larger bezels; Win 11 is ultra-thin).'}
-                          </p>
-                        </div>
-
-                        {newProdSysBrand !== 'iMac' && (
-                          <div className="space-y-1 text-left">
-                            <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Windows Version</label>
-                            <select
-                              value={newProdSysWindows}
-                              onChange={(e) => setNewProdSysWindows(e.target.value as WindowsVersion)}
-                              className={`w-full rounded-xl p-2 text-[10px] font-bold ${t.input}`}
-                            >
-                              {WINDOWS_VERSION_OPTIONS.map((w) => (
-                                <option key={w} value={w}>{w}</option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="space-y-1 text-left">
-                            <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Storage</label>
-                            <select
-                              value={newProdSysStorage}
-                              onChange={(e) => setNewProdSysStorage(e.target.value as SystemStorageCapacity)}
-                              className={`w-full rounded-xl p-2 text-[10px] font-bold ${t.input}`}
-                            >
-                              {SYSTEM_STORAGE_OPTIONS.map((s) => (
-                                <option key={s} value={s}>{s}</option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="space-y-1 text-left">
-                            <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Processor</label>
-                            <select
-                              value={newProdSysProcessor}
-                              onChange={(e) => setNewProdSysProcessor(e.target.value as SystemProcessor)}
-                              className={`w-full rounded-xl p-2 text-[10px] font-bold ${t.input}`}
-                            >
-                              {SYSTEM_PROCESSOR_OPTIONS.map((p) => (
-                                <option key={p.id} value={p.id}>{p.id} ({p.speedLabel})</option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1 text-left">
-                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">System Color</label>
-                          <div className="flex flex-wrap gap-1.5">
-                            {SYSTEM_COLOR_OPTIONS.map((c) => (
-                              <button
-                                key={c.id}
-                                type="button"
-                                onClick={() => setNewProdSysColor(c.id)}
-                                className={`px-2 py-1 rounded-lg border text-[8.5px] font-bold flex items-center gap-1 cursor-pointer ${
-                                  newProdSysColor === c.id
-                                    ? 'bg-white/15 border-sky-400 text-white'
-                                    : 'bg-black/30 border-white/10 text-zinc-300'
-                                }`}
-                              >
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full border border-white/30"
-                                  style={{ background: c.swatch }}
-                                />
-                                {c.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1 text-left">
-                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Input Mode</label>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {[
-                              { id: 'touch-and-mouse' as const, label: 'Touch & Mouse' },
-                              { id: 'mouse-only' as const, label: 'Mouse Only' },
-                            ].map((m) => (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => setNewProdSysInputMode(m.id)}
-                                className={`py-1.5 px-2 rounded-xl text-[9px] font-extrabold border cursor-pointer ${
-                                  newProdSysInputMode === m.id
-                                    ? 'bg-[#00C37A] text-black border-emerald-300'
-                                    : 'bg-black/30 text-zinc-300 border-white/10'
-                                }`}
-                              >
-                                {m.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1 text-left">
-                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Biometrics</label>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {SYSTEM_BIOMETRICS_OPTIONS.map((b) => (
-                              <button
-                                key={b.id}
-                                type="button"
-                                onClick={() => setNewProdSysBiometrics(b.id)}
-                                className={`py-1.5 px-2 rounded-xl text-[9px] font-extrabold border text-left cursor-pointer ${
-                                  newProdSysBiometrics === b.id
-                                    ? 'bg-indigo-500 text-white border-indigo-300'
-                                    : 'bg-black/30 text-zinc-300 border-white/10'
-                                }`}
-                              >
-                                <div>{b.label}</div>
-                                <div className="text-[7px] opacity-80 font-normal">{b.desc}</div>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Device -> Usable vs Non-Usable */}
-                    {newProdElectronicsType === 'device' && (
-                      <div className="space-y-2.5 pt-1 border-t border-white/10">
-                        <div className="space-y-1 text-left">
-                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Device Usability</label>
-                          <div className="grid grid-cols-2 gap-2">
-                            {[
-                              { id: 'usable' as const, label: 'Usable' },
-                              { id: 'non-usable' as const, label: 'Non-Usable' },
-                            ].map((u) => (
-                              <button
-                                key={u.id}
-                                id={`shopit_device_usability_${u.id}`}
-                                type="button"
-                                onClick={() => setNewProdDeviceUsability(u.id)}
-                                className={`py-2 px-2.5 rounded-xl text-[9.5px] font-extrabold border transition cursor-pointer ${
-                                  newProdDeviceUsability === u.id
-                                    ? 'bg-[#00C37A] text-black border-emerald-300 shadow'
-                                    : 'bg-black/30 text-zinc-300 border-white/10 hover:bg-black/45'
-                                }`}
-                              >
-                                {u.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Usable Device -> Phone Type, Android Specs (if Android), Color, Storage */}
-                        {newProdDeviceUsability === 'usable' && (() => {
-                          const modelColors = getColorsForDeviceModel(newProdDeviceModel);
-                          const modelStorages = getStorageOptionsForDeviceModel(newProdDeviceModel);
-                          const isCreatingAndroid = newProdDeviceModel === 'Android';
-                          return (
-                            <div className="space-y-3 pt-2 border-t border-white/10 animate-fadeIn">
-                              <div className="space-y-1 text-left">
-                                <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Phone Type</label>
-                                <select
-                                  id="shopit_device_model_select"
-                                  value={newProdDeviceModel}
-                                  onChange={(e) => {
-                                    const nextModel = e.target.value as ShopitDeviceModelLabel;
-                                    setNewProdDeviceModel(nextModel);
-                                    const allowedColors = getColorsForDeviceModel(nextModel);
-                                    if (!allowedColors.some((c) => c.id === newProdDeviceColor)) {
-                                      setNewProdDeviceColor(allowedColors[0]?.id || 'orange');
-                                    }
-                                    const allowedStorages = getStorageOptionsForDeviceModel(nextModel);
-                                    if (!allowedStorages.includes(newProdDeviceStorage)) {
-                                      setNewProdDeviceStorage(allowedStorages[0] || '256GB');
-                                    }
-                                  }}
-                                  className={`w-full rounded-xl p-2 text-xs text-white ${t.input}`}
-                                >
-                                  <option value="Android">Android (Custom Android)</option>
-                                  <option value="Samsung Z Fold 8">Samsung Z Fold 8</option>
-                                  <option value="iPhone 16 Pro">16 Pro (iPhone 16 Pro)</option>
-                                  <option value="iPhone 16 Plus">16 Plus (iPhone 16 Plus)</option>
-                                  <option value="iPhone 16">16 (iPhone 16)</option>
-                                  <option value="iPhone 17 Pro">17 Pro (iPhone 17 Pro)</option>
-                                  <option value="iPhone 17 Air">17 Air (iPhone 17 Air)</option>
-                                  <option value="iPhone 18 Pro">18 Pro (iPhone 18 Pro)</option>
-                                </select>
-                              </div>
-
-                              {isCreatingAndroid && (
-                                <>
-                                  {/* Android Phone Name */}
-                                  <div className="space-y-1 text-left">
-                                    <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">
-                                      Android Phone Name (Shows on Back &amp; Settings)
-                                    </label>
-                                    <input
-                                      id="shopit_android_name_input"
-                                      type="text"
-                                      placeholder="e.g. Samsung Galaxy A56, Tecno Pop 10"
-                                      value={newProdAndroidName}
-                                      onChange={(e) => setNewProdAndroidName(e.target.value)}
-                                      className={`w-full rounded-xl p-2 text-xs ${t.input}`}
-                                    />
-                                  </div>
-
-                                  {/* Camera Types 1-9 with live side-by-side preview */}
-                                  <div className="space-y-1.5 text-left">
-                                    <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">
-                                      Camera Type (Preview Before Selecting)
-                                    </label>
-                                    <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
-                                      {ANDROID_CAMERA_OPTIONS.map((cam) => {
-                                        const active = newProdAndroidCamera === cam.id;
-                                        return (
-                                          <button
-                                            key={cam.id}
-                                            id={`shopit_android_cam_${cam.id}`}
-                                            type="button"
-                                            onClick={() => setNewProdAndroidCamera(cam.id)}
-                                            className={`w-full p-2 rounded-xl border flex items-center justify-between gap-2 text-left transition cursor-pointer ${
-                                              active
-                                                ? 'bg-emerald-500/15 border-[#00C37A] text-white'
-                                                : 'bg-black/30 border-white/10 text-zinc-300 hover:bg-black/45'
-                                            }`}
-                                          >
-                                            <div className="min-w-0 flex-1">
-                                              <p className="text-[9.5px] font-black leading-tight">{cam.label}</p>
-                                              <p className="text-[7.5px] text-zinc-400 truncate mt-0.5">{cam.subtitle}</p>
-                                            </div>
-                                            <div className="shrink-0 p-1 rounded-lg bg-slate-900/90 border border-white/10">
-                                              <AndroidCameraModulePreview cameraType={cam.id} variant="mini" />
-                                            </div>
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                </>
-                              )}
-
-                              <div className="space-y-1 text-left">
-                                <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Storage</label>
-                                <div className="grid grid-cols-3 gap-1.5">
-                                  {modelStorages.map((cap) => {
-                                    const active = newProdDeviceStorage === cap;
-                                    return (
-                                      <button
-                                        key={cap}
-                                        id={`shopit_device_storage_${cap}`}
-                                        type="button"
-                                        onClick={() => setNewProdDeviceStorage(cap)}
-                                        className={`py-1.5 rounded-xl border text-[9.5px] font-extrabold font-mono transition cursor-pointer ${
-                                          active
-                                            ? 'bg-indigo-600 text-white border-indigo-400'
-                                            : 'bg-black/30 text-zinc-300 border-white/10'
-                                        }`}
-                                      >
-                                        {cap}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              {isCreatingAndroid && (
-                                <div className="space-y-1 text-left">
-                                  <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">
-                                    Battery Capacity (mAh)
-                                  </label>
-                                  <div className="grid grid-cols-3 gap-1.5">
-                                    {ANDROID_BATTERY_OPTIONS.map((mah) => {
-                                      const active = newProdAndroidBattery === mah;
-                                      return (
-                                        <button
-                                          key={mah}
-                                          id={`shopit_android_battery_${mah}`}
-                                          type="button"
-                                          onClick={() => setNewProdAndroidBattery(mah)}
-                                          className={`py-1.5 rounded-xl border text-[8.5px] font-extrabold font-mono transition cursor-pointer ${
-                                            active
-                                              ? 'bg-[#00C37A] text-black border-emerald-300'
-                                              : 'bg-black/30 text-zinc-300 border-white/10'
-                                          }`}
-                                        >
-                                          {mah} mAh
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              )}
-
-                              <div className="space-y-1 text-left">
-                                <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Color</label>
-                                <div className={`grid gap-1.5 ${modelColors.length === 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                                  {modelColors.map((col) => {
-                                    const active = newProdDeviceColor === col.id;
-                                    return (
-                                      <button
-                                        key={col.id}
-                                        id={`shopit_device_color_${col.id}`}
-                                        type="button"
-                                        onClick={() => setNewProdDeviceColor(col.id)}
-                                        className={`py-1.5 px-1.5 rounded-xl border flex flex-col items-center gap-1 transition cursor-pointer ${
-                                          active
-                                            ? 'bg-white/15 border-[#00C37A] text-white'
-                                            : 'bg-black/30 border-white/10 text-zinc-300'
-                                        }`}
-                                      >
-                                        <span
-                                          className="w-4 h-4 rounded-full border border-white/30"
-                                          style={{ background: col.swatchStyle }}
-                                        />
-                                        <span className="text-[8.5px] font-bold leading-tight text-center">{col.label}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              {isCreatingAndroid && (
-                                <div className="space-y-1.5 text-left">
-                                  <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">
-                                    Main Interface (Big Bezels · No Dynamic Island)
-                                  </label>
-                                  <div className="grid grid-cols-2 gap-2">
-                                    {ANDROID_INTERFACE_OPTIONS.map((iface) => {
-                                      const active = newProdAndroidInterface === iface.id;
-                                      return (
-                                        <button
-                                          key={iface.id}
-                                          id={`shopit_android_interface_${iface.id}`}
-                                          type="button"
-                                          onClick={() => setNewProdAndroidInterface(iface.id)}
-                                          className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 transition cursor-pointer ${
-                                            active
-                                              ? 'bg-indigo-600/25 border-indigo-400 text-white'
-                                              : 'bg-black/30 border-white/10 text-zinc-300'
-                                          }`}
-                                        >
-                                          <AndroidInterfacePreview interfaceType={iface.id} />
-                                          <div className="text-center">
-                                            <p className="text-[9px] font-black leading-tight">{iface.label}</p>
-                                            <p className="text-[7px] text-zinc-400 leading-tight mt-0.5">{iface.subtitle}</p>
-                                          </div>
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              )}
-
-                              {isCreatingAndroid && (
-                                <div className="space-y-1.5 text-left">
-                                  <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">
-                                    Side Fingerprint Sensor
-                                  </label>
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <button
-                                      id="shopit_android_side_fp_yes"
-                                      type="button"
-                                      onClick={() => setNewProdAndroidHasSideFingerprint(true)}
-                                      className={`p-2 rounded-xl border flex items-center justify-center gap-1.5 text-[10px] font-bold transition cursor-pointer ${
-                                        newProdAndroidHasSideFingerprint
-                                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                                          : 'bg-black/30 border-white/10 text-zinc-300'
-                                      }`}
-                                    >
-                                      <Fingerprint className="w-3.5 h-3.5" />
-                                      Yes
-                                    </button>
-                                    <button
-                                      id="shopit_android_side_fp_no"
-                                      type="button"
-                                      onClick={() => setNewProdAndroidHasSideFingerprint(false)}
-                                      className={`p-2 rounded-xl border flex items-center justify-center gap-1.5 text-[10px] font-bold transition cursor-pointer ${
-                                        !newProdAndroidHasSideFingerprint
-                                          ? 'bg-zinc-700/60 border-zinc-400 text-white'
-                                          : 'bg-black/30 border-white/10 text-zinc-300'
-                                      }`}
-                                    >
-                                      No
-                                    </button>
-                                  </div>
-                                  <p className="text-[7px] text-zinc-400 leading-snug">
-                                    When Yes, user can manually activate instant side power-button fingerprint unlock in Settings.
-                                  </p>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Rating, Description & Images — shown once Electronics Device usability (if Device) is selected */}
-                {(newProdCategory !== 'Electronics' ||
-                  newProdElectronicsType !== 'device' ||
-                  newProdDeviceUsability !== '') && (
-                  <>
-                {/* Rating & Short description fields */}
-                <div className="grid grid-cols-2 gap-3 animate-fadeIn">
-                  <div className="space-y-1 text-left">
-                    <label className="font-bold uppercase opacity-65 text-[7.5px] tracking-wider">Rating (1.0 - 5.0)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="1"
-                      max="5"
-                      value={newProdRating}
-                      onChange={(e) => setNewProdRating(e.target.value)}
-                      className={`w-full rounded-xl p-2.5 text-xs ${t.input}`}
-                    />
-                  </div>
-                  <div className="space-y-1 text-left">
-                    <label className="font-bold uppercase opacity-65 text-[7.5px] tracking-wider">Short Description</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 100% Merino wool"
-                      value={newProdDesc}
-                      onChange={(e) => setNewProdDesc(e.target.value)}
-                      className={`w-full rounded-xl p-2.5 text-xs ${t.input}`}
-                    />
-                  </div>
-                </div>
-
-                {/* Custom Multi-Image File Upload box (up to 10 images) */}
-                <div className="space-y-1.5 text-left">
-                  <div className="flex items-center justify-between">
-                    <label className="font-bold uppercase opacity-65 text-[7.5px] tracking-wider text-zinc-400">
-                      Product Images (Up to {MAX_SHOPIT_PRODUCT_IMAGES})
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[8px] font-black px-1.5 py-0.5 rounded-full ${
-                          newProdImages.length >= MAX_SHOPIT_PRODUCT_IMAGES
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : 'bg-indigo-500/20 text-indigo-300'
-                        }`}
-                      >
-                        {newProdImages.length} / {MAX_SHOPIT_PRODUCT_IMAGES}
-                      </span>
-                      {newProdImages.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewProdImages([]);
-                            setShopitAdminNotice(null);
-                          }}
-                          className="text-[8px] font-bold text-rose-400 hover:text-rose-300 cursor-pointer"
-                        >
-                          Clear all
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div
-                    className={`border border-dashed rounded-xl p-3.5 text-center transition relative flex flex-col items-center ${t.border} ${
-                      newProdImages.length >= MAX_SHOPIT_PRODUCT_IMAGES
-                        ? 'opacity-50 cursor-not-allowed'
-                        : 'cursor-pointer hover:bg-black/10'
-                    }`}
-                  >
-                    <input
-                      id="shopit_add_img_file"
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      disabled={newProdImages.length >= MAX_SHOPIT_PRODUCT_IMAGES || isUploadingProdImgs}
-                      onChange={handleImgUpload}
-                      className="absolute inset-0 opacity-0 cursor-pointer z-10 disabled:cursor-not-allowed"
-                    />
-                    <ArrowDown className="w-5 h-5 text-indigo-400 mb-1" />
-                    <span className="text-[9px] font-bold text-zinc-300">
-                      {isUploadingProdImgs
-                        ? 'Processing images...'
-                        : newProdImages.length >= MAX_SHOPIT_PRODUCT_IMAGES
-                          ? `Maximum ${MAX_SHOPIT_PRODUCT_IMAGES} images reached`
-                          : 'Tap to select 1–10 product images'}
-                    </span>
-                    <span className="text-[7.5px] text-zinc-500 mt-0.5">
-                      Saved locally in IndexedDB • Tap a photo to set as cover
-                    </span>
-                  </div>
-
-                  {newProdImages.length > 0 && (
-                    <div className="grid grid-cols-5 gap-1.5 mt-2">
-                      {newProdImages.map((imgUrl, idx) => (
-                        <div
-                          key={`${idx}_${imgUrl.slice(0, 24)}`}
-                          className={`relative aspect-square rounded-lg overflow-hidden border bg-black/40 group ${
-                            idx === 0 ? 'border-emerald-400 ring-1 ring-emerald-400/50' : 'border-white/15'
-                          }`}
-                        >
-                          <img
-                            src={imgUrl}
-                            alt={`Upload ${idx + 1}`}
-                            onClick={() => {
-                              if (idx === 0) return;
-                              setNewProdImages((prev) => {
-                                const picked = prev[idx];
-                                return [picked, ...prev.filter((_, i) => i !== idx)];
-                              });
-                            }}
-                            title={idx === 0 ? 'Cover image' : 'Tap to set as cover'}
-                            className="w-full h-full object-cover cursor-pointer"
-                          />
-                          {idx === 0 && (
-                            <span className="absolute bottom-0 inset-x-0 bg-emerald-500/90 text-black text-[6.5px] font-black uppercase text-center py-0.5 pointer-events-none">
-                              Cover
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setNewProdImages((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            aria-label={`Remove image ${idx + 1}`}
-                            className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center cursor-pointer"
-                          >
-                            &times;
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                  </>
-                )}
-
-                {shopitAdminNotice && (
-                  <div
-                    className={`p-2.5 rounded-xl text-[9px] font-bold flex items-center gap-1.5 border ${
-                      shopitAdminNotice.type === 'success'
-                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                        : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-                    }`}
-                  >
-                    {shopitAdminNotice.type === 'success' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span className="flex-1">{shopitAdminNotice.msg}</span>
-                  </div>
-                )}
-              </div>
-
-              <button
-                id="shopit_add_submit_btn"
-                type="submit"
-                disabled={isUploadingProdImgs || (newProdCategory === 'Electronics' && newProdElectronicsType === 'device' && !newProdDeviceUsability)}
-                className="w-full py-2.5 bg-indigo-650 hover:bg-indigo-600 disabled:opacity-50 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition duration-150 shadow-md cursor-pointer text-center"
-              >
-                Publish Product (Free)
-              </button>
-            </form>
           </div>
         ) : (
           /* Custom Settings and Credit Cards Sub-Tab inside Shopit app */
@@ -8923,66 +8197,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     {shopitTheme === th.id && <span className="text-xs">✓</span>}
                   </button>
                 ))}
-              </div>
-            </div>
-
-            {/* Active Product Inventory Deletion Segment */}
-            <div className={`p-4 rounded-[24px] ${t.bgCard} space-y-4`}>
-              <div className="border-b border-white/5 pb-2 text-left">
-                <h3 className="text-[11px] font-black uppercase tracking-wider text-white">Active Product Catalog</h3>
-                <p className="text-[9px] text-zinc-400 mt-1">Permanently remove catalog products from local and international markets.</p>
-              </div>
-
-              <div className="space-y-2 max-h-[220px] overflow-y-auto" id="shopit_settings_products_delete_list">
-                {products.length === 0 ? (
-                  <p className="text-[9px] text-zinc-500 text-center font-mono py-4">No products currently in store.</p>
-                ) : (
-                  products.map(p => (
-                    <div key={p.id} className="p-2 bg-black/45 border border-white/5 rounded-xl flex items-center justify-between text-left gap-2.5">
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <img src={p.image} className="w-8 h-8 rounded object-cover shrink-0 bg-zinc-800" referrerPolicy="no-referrer" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[10px] font-bold text-white truncate">{p.name}</p>
-                          <p className="text-[8px] text-zinc-400 font-mono">
-                            Category: <span className="text-indigo-400 uppercase">{p.category}</span> • {p.usdPrice !== undefined ? `$${p.usdPrice}` : `₦${p.price?.toLocaleString()}`}
-                          </p>
-                        </div>
-                      </div>
-                      {confirmDeleteProductId === p.id ? (
-                        <div className="flex items-center gap-1 shrink-0 select-none">
-                          <button
-                            onClick={async () => {
-                              try {
-                                await deleteShopitProductFromIDB(p.id);
-                                onTriggerNotification("Shopit Admin", `Successfully deleted ${p.name}`);
-                              } catch (err: any) {
-                                console.error('Failed to delete product from IndexedDB:', err);
-                              }
-                              setConfirmDeleteProductId(null);
-                            }}
-                            className="bg-red-600 hover:bg-red-500 text-white font-extrabold text-[8px] px-2 py-1 rounded-lg cursor-pointer transition uppercase shrink-0"
-                          >
-                            Yes
-                          </button>
-                          <button
-                            onClick={() => setConfirmDeleteProductId(null)}
-                            className="bg-zinc-700 hover:bg-zinc-600 text-zinc-300 font-extrabold text-[8px] px-2 py-1 rounded-lg cursor-pointer transition uppercase shrink-0"
-                          >
-                            No
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => setConfirmDeleteProductId(p.id)}
-                          className="text-red-500 hover:text-red-400 p-1.5 focus:outline-none transition shrink-0 cursor-pointer"
-                          title="Delete product"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
               </div>
             </div>
 
@@ -9696,8 +8910,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/15 rounded-xl text-[7.5px] text-emerald-400 leading-normal text-left">
                     📬 Receipt sent to Mail. {checkoutPayCurrency === 'NGN'
-                      ? 'Order delivers within 3–5 working days (excluding weekends) to your Storage App.'
-                      : 'Ships to Nigeria in 2–3 days (arrival email sent), then delivers within 3–5 working days to your Storage App.'} Track status in <strong>Orders</strong>.
+                      ? 'Order delivers within 2–3 hours to your Storage App.'
+                      : 'International order delivers within 5 hours to your Storage App.'} Track status in <strong>Orders</strong>.
                   </div>
 
                   <button

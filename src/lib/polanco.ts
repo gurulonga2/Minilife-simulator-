@@ -122,8 +122,8 @@ export const POLANCO_CHECKOUT_EVENT = 'polanco_checkout_updated';
 export const GARAGE_CHECKOUT_EVENT = 'garage_checkout_updated';
 export const GARAGE_THEME_EVENT = 'garage_theme_updated';
 
-export const LOCAL_DELIVERY_MS = 86_400_000; // 24 hours (1 day)
-export const FOREIGN_DELIVERY_MS = 259_200_000; // 72 hours (3 days)
+export const LOCAL_DELIVERY_MS = 2 * 3_600_000; // 2 hours
+export const FOREIGN_DELIVERY_MS = 2 * 3_600_000; // 2 hours
 export const FUEL_PRICE_PER_LITER_NGN = 1200;
 export const USD_TO_NGN_RATE = 1500;
 
@@ -624,13 +624,10 @@ export function buildPolancoReceiptEmail(garageItem: GarageVehicle, systemTime: 
     hour: '2-digit',
     minute: '2-digit',
   });
-  const deliveryWindow =
-    garageItem.deliveryDays === 1
-      ? '1 Day (24 Hours Express Local Dispatch)'
-      : '3 Days (72 Hours Priority Air & Sea Import Clearance)';
+  const deliveryWindow = '2 Hours (Express Delivery)';
 
   const subject = `Purchase Confirmed: ${garageItem.name} — Polanco Motors Official Receipt`;
-  const preview = `Dear ${garageItem.buyerName}, your payment of ${formatPolancoPrice(breakdown.totalAmount, currency)} for the ${garageItem.name} has been verified. Delivery in ${garageItem.deliveryDays === 1 ? '1 day' : '3 days'}.`;
+  const preview = `Dear ${garageItem.buyerName}, your payment of ${formatPolancoPrice(breakdown.totalAmount, currency)} for the ${garageItem.name} has been verified. Delivery in 2 hours.`;
 
   const feeRowsHtml = breakdown.isForeign
     ? `
