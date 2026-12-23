@@ -117,6 +117,29 @@
         "purchaseDate": { "type": "string" }
       },
       "required": ["name", "quantity"]
+    },
+    "life_profiles": {
+      "title": "Life Simulator User Profiles",
+      "description": "Email-keyed user profiles carrying identity, age, health/hunger state, refrigerator food inventory, medicine cabinet, and wallet snapshots",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "platform": { "type": "string", "enum": ["android", "ios"] },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "fullName": { "type": "string" },
+        "dob": { "type": "string" },
+        "age": { "type": "number" },
+        "passwordHash": { "type": "string" },
+        "passwordSalt": { "type": "string" },
+        "hunger": { "type": "number" },
+        "hungrySinceMs": { "type": "number" },
+        "healthStatus": { "type": "string", "enum": ["healthy", "sick", "malaria"] },
+        "sickReason": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["email", "firstName", "lastName", "dob", "age", "passwordHash"]
     }
   },
   "firestore": {
@@ -143,6 +166,10 @@
     "/products/{productId}": {
       "schema": "products",
       "description": "Marketplace product listings"
+    },
+    "/life_profiles/{emailId}": {
+      "schema": "life_profiles",
+      "description": "Life simulator accounts keyed by normalized Gmail or iCloud email"
     }
   }
 }

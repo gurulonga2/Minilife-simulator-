@@ -52,6 +52,15 @@ import { formatChassisColorLabel } from './lib/shopitDb';
 import { IPhoneSetupOverlay, IPhoneSetupOverlayMode } from './components/IPhoneSetupOverlay';
 import { LaptopFrame } from './components/LaptopFrame';
 import { useComputerSystemState, setActiveSystemSpec } from './lib/computerSystem';
+import { LifeAuthGate } from './components/LifeAuthGate';
+import {
+  LIFE_AUTH_GATE_OPEN_EVENT,
+  LIFE_PROFILE_SYNC_EVENT,
+  LIFE_PROFILE_UPDATED_EVENT,
+  getActiveLifeEmail,
+  readActiveLifeProfile,
+  scheduleSyncProfileToFirebase,
+} from './lib/lifeProfile';
 
 export default function App() {
   const [activeApp, setActiveApp] = useState<string | null>(null);
@@ -79,6 +88,15 @@ export default function App() {
 
   const [setupOverlayMode, setSetupOverlayMode] = useState<IPhoneSetupOverlayMode | null>(null);
   const [osSessionVersion, setOsSessionVersion] = useState(0);
+  const [lifeAuthGateState, setLifeAuthGateState] = useState<{
+    open: boolean;
+    mode: 'login' | 'register';
+    allowCancel: boolean;
+  }>(() => ({
+    open: !getActiveLifeEmail() || !readActiveLifeProfile(),
+    mode: 'register',
+    allowCancel: false,
+  }));
 
   // App data states (for in-memory persistence of creations)
   const [notes, setNotes] = useState<Note[]>(() => {
@@ -279,14 +297,14 @@ export default function App() {
     const defaultPages = [
       ['facetime', 'calendar', 'photos', 'camera', 'mail', 'notes', 'reminders', 'clock'],
       ['appletv', 'podcasts', 'appstore', 'maps', 'wallet', 'settings', 'monipay', 'polynational', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'calculator', 'shopit', 'storage'],
-      ['lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files']
+      ['lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator']
     ];
     const initialRaw = (loaded && Array.isArray(loaded) ? loaded : defaultPages).map(page =>
       page ? page.filter((app: string | null) => app !== 'skills' && app !== 'health') : []
     );
     
     // Ensure all mandatory apps exist somewhere across pages
-    const requiredApps = ['shopit', 'storage', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files'];
+    const requiredApps = ['shopit', 'storage', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator'];
     
     const normalized = initialRaw.map(page => {
       const padded = [...page];
@@ -823,7 +841,30 @@ export default function App() {
       addLog(`Account: Permanently deleted ${label} (kept apps preserved).`);
     };
 
+    const onLifeProfileUpdated = () => {
+      const active = readActiveLifeProfile();
+      if (active) {
+        setFirstName(active.firstName);
+        setLastName(active.lastName);
+      }
+    };
+    const onOpenLifeAuthGate = (e: Event) => {
+      const detail = (e as CustomEvent<{ mode?: 'login' | 'register'; allowCancel?: boolean }>).detail;
+      const hasProfile = Boolean(getActiveLifeEmail() && readActiveLifeProfile());
+      setLifeAuthGateState({
+        open: true,
+        mode: detail?.mode || (hasProfile ? 'login' : 'register'),
+        allowCancel: Boolean(detail?.allowCancel && hasProfile),
+      });
+    };
+    const onLifeProfileSyncRequest = () => {
+      scheduleSyncProfileToFirebase(1200);
+    };
+
     window.addEventListener(ICLOUD_UPDATED_EVENT, onICloudProfileChanged);
+    window.addEventListener(LIFE_PROFILE_UPDATED_EVENT, onLifeProfileUpdated);
+    window.addEventListener(LIFE_AUTH_GATE_OPEN_EVENT, onOpenLifeAuthGate);
+    window.addEventListener(LIFE_PROFILE_SYNC_EVENT, onLifeProfileSyncRequest);
     window.addEventListener('ios_trigger_device_reset', onTriggerDeviceReset);
     window.addEventListener('ios_trigger_add_icloud', onTriggerAddICloud);
     window.addEventListener('ios_trigger_switch_icloud', onTriggerSwitchICloud);
@@ -832,6 +873,9 @@ export default function App() {
     window.addEventListener('ios_trigger_switch_device', onTriggerSwitchDevice);
     return () => {
       window.removeEventListener(ICLOUD_UPDATED_EVENT, onICloudProfileChanged);
+      window.removeEventListener(LIFE_PROFILE_UPDATED_EVENT, onLifeProfileUpdated);
+      window.removeEventListener(LIFE_AUTH_GATE_OPEN_EVENT, onOpenLifeAuthGate);
+      window.removeEventListener(LIFE_PROFILE_SYNC_EVENT, onLifeProfileSyncRequest);
       window.removeEventListener('ios_trigger_device_reset', onTriggerDeviceReset);
       window.removeEventListener('ios_trigger_add_icloud', onTriggerAddICloud);
       window.removeEventListener('ios_trigger_switch_icloud', onTriggerSwitchICloud);
@@ -1371,6 +1415,35 @@ export default function App() {
                   addLog(`Device Setup: Started with ${profile.mailEmail}.`);
                 }}
                 onCancelAddICloud={() => setSetupOverlayMode(null)}
+              />
+            )}
+
+            {/* Mandatory Life Profile Login / Registration Gate (Gmail on Android / iCloud on iOS) */}
+            {lifeAuthGateState.open && !setupOverlayMode && (
+              <LifeAuthGate
+                initialMode={lifeAuthGateState.mode}
+                allowCancel={lifeAuthGateState.allowCancel}
+                onCancel={() =>
+                  setLifeAuthGateState((prev) => ({ ...prev, open: false }))
+                }
+                onAuthenticated={(profile, isNewAccount) => {
+                  setLifeAuthGateState({ open: false, mode: 'login', allowCancel: false });
+                  setFirstName(profile.firstName);
+                  setLastName(profile.lastName);
+                  setOpenApps([]);
+                  setActiveApp(null);
+                  setIsSwitcherOpen(false);
+                  setOsSessionVersion((v) => v + 1);
+                  triggerNotification(
+                    isNewAccount ? 'Account Created' : 'Welcome Back',
+                    isNewAccount
+                      ? `Welcome, ${profile.fullName}! Your balances start at ₦0.`
+                      : `Signed in as ${profile.email}.`
+                  );
+                  addLog(
+                    `Profile: ${isNewAccount ? 'Created' : 'Loaded'} ${profile.email}.`
+                  );
+                }}
               />
             )}
           </DeviceFrame>

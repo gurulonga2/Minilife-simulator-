@@ -288,7 +288,7 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
       setNairaBalance(prev => prev - amt);
 
       // Inject funds into MoniPay balance in localStorage
-      const currentMoniStr = localStorage.getItem('monipay_balance') || '2500000';
+      const currentMoniStr = localStorage.getItem('monipay_balance') || '0';
       const currentMoni = parseFloat(currentMoniStr);
       const newMoni = currentMoni + amt;
       localStorage.setItem('monipay_balance', newMoni.toString());

@@ -78,13 +78,14 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
   // Core wallets persistence
   const [wallets, setWallets] = useState<Record<'usd' | 'eur' | 'gbp' | 'ngn', number>>(() => {
     const saved = localStorage.getItem('polynational_wallets');
-    return saved ? JSON.parse(saved) : { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+    return saved ? JSON.parse(saved) : { usd: 0, eur: 0, gbp: 0, ngn: 0 };
   });
 
   // Save wallets to localstorage
   useEffect(() => {
     localStorage.setItem('polynational_wallets', JSON.stringify(wallets));
     localStorage.setItem('polynationalBalance', wallets.usd.toString());
+    window.dispatchEvent(new Event('life_profile_request_sync'));
   }, [wallets]);
 
   // General settings persistence

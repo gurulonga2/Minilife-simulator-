@@ -3,7 +3,7 @@ import type { FileAttachmentMeta } from './lib/filesSession';
 export interface AppConfig {
   id: string;
   name: string;
-  iconType: 'facetime' | 'calendar' | 'photos' | 'camera' | 'mail' | 'notes' | 'reminders' | 'clock' | 'appletv' | 'podcasts' | 'appstore' | 'maps' | 'health' | 'skills' | 'wallet' | 'settings' | 'phone' | 'safari' | 'messages' | 'music' | 'monipay' | 'polynational' | 'shopit' | 'storage' | 'vpn' | 'ferizon' | 'shopwithscrip' | 'cardcosmic' | 'calculator' | 'lifestyle' | 'btcgo' | 'gobet' | 'whatsapp' | 'polanco' | 'garage' | 'netflix' | 'x' | 'facebook' | 'files';
+  iconType: 'facetime' | 'calendar' | 'photos' | 'camera' | 'mail' | 'notes' | 'reminders' | 'clock' | 'appletv' | 'podcasts' | 'appstore' | 'maps' | 'health' | 'skills' | 'wallet' | 'settings' | 'phone' | 'safari' | 'messages' | 'music' | 'monipay' | 'polynational' | 'shopit' | 'storage' | 'vpn' | 'ferizon' | 'shopwithscrip' | 'cardcosmic' | 'calculator' | 'lifestyle' | 'btcgo' | 'gobet' | 'whatsapp' | 'polanco' | 'garage' | 'netflix' | 'x' | 'facebook' | 'files' | 'profile' | 'foodora' | 'refrigerator';
   color: string;
   isDock?: boolean;
 }

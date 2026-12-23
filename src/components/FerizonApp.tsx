@@ -438,7 +438,7 @@ export const FerizonApp: React.FC<FerizonAppProps> = ({
         if (typeof parsed.usd === 'number') return parsed.usd;
       } catch (e) {}
     }
-    return 5000;
+    return 0;
   };
 
   const getPolynationalCardData = () => {

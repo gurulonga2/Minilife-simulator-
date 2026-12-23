@@ -1192,7 +1192,7 @@ export function sellGarageVehicle(
   writeUserGarage(remaining);
 
   // 2. Credit calculated NGN amount to MoniPay balance + ledger
-  const savedBal = parseFloat(localStorage.getItem('monipay_balance') || '148500');
+  const savedBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
   const nextBal = (Number.isFinite(savedBal) ? savedBal : 0) + resaleNGN;
   localStorage.setItem('monipay_balance', String(nextBal));
 

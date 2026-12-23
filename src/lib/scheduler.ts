@@ -20,6 +20,8 @@ import {
 } from './toolsCom';
 import { processShopitDeliveriesTick } from './shopitDb';
 import { processMonipayLoanTick } from './monipayLoan';
+import { checkAndCompletePendingFoodoraCheckout } from './foodora';
+import { tickUserHealthLifecycle } from './lifeProfile';
 
 /**
  * Throttled / change-only localStorage setter:
@@ -161,6 +163,12 @@ export function startOsBackgroundScheduler(
 
       // 3a-vi. MoniPay loan overdue collateral seizure & grace deadline auto-forfeiture
       processMonipayLoanTick(nowSim);
+
+      // 3a-vii. Foodora Health MoniPay payment verification & delivery to Refrigerator
+      checkAndCompletePendingFoodoraCheckout();
+
+      // 3a-viii. User hunger bar decay, 4h sickness trigger, occasional malaria & medicine cure timer
+      tickUserHealthLifecycle(nowSim);
 
       const metaTick = processMetaBusinessSuiteAdsTick(nowSim);
       if (metaTick.newMessages.length > 0) {

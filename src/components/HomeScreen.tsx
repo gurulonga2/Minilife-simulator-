@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  Video, Calendar, Sun, Camera, Mail, FileText, CheckSquare, Clock, Tv2, Rocket, Play, Compass, Heart, Wallet, Settings, Phone, MessageSquare, Music, Star, X, ShieldCheck, Award, Car, Warehouse, FolderOpen
+  Video, Calendar, Sun, Camera, Mail, FileText, CheckSquare, Clock, Tv2, Rocket, Play, Compass, Heart, Wallet, Settings, Phone, MessageSquare, Music, Star, X, ShieldCheck, Award, Car, Warehouse, FolderOpen, User, Utensils, Refrigerator
 } from 'lucide-react';
 import { AppConfig, AppStoreItem, CalendarEvent } from '../types';
 import { WidgetClock } from './WidgetClock';
@@ -55,6 +55,9 @@ const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?
   facebook: { name: 'Facebook', iconType: 'facebook' },
   metabusiness: { name: 'Meta Business', iconType: 'metabusiness' },
   files: { name: 'Files', iconType: 'files' },
+  profile: { name: 'Profile', iconType: 'profile' },
+  foodora: { name: 'Foodora Health', iconType: 'foodora' },
+  refrigerator: { name: 'Refrigerator', iconType: 'refrigerator' },
 };
 
 export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
@@ -627,6 +630,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
             <span className="text-[6px] font-black text-[#0064E0] uppercase tracking-wider leading-none mt-0.5 relative z-10">
               SUITE
             </span>
+          </div>
+        );
+      case 'profile':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-md select-none pointer-events-none">
+            <User className="w-7 h-7 text-white" strokeWidth={2.2} />
+          </div>
+        );
+      case 'foodora':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-[#e51a72] to-[#b00b52] flex items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
+            <Utensils className="w-6.5 h-6.5 text-white" strokeWidth={2.2} />
+            <span className="absolute bottom-1 text-[6px] font-black tracking-wider text-white/95 uppercase">
+              HEALTH
+            </span>
+          </div>
+        );
+      case 'refrigerator':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-sky-400 via-cyan-600 to-blue-700 flex items-center justify-center shadow-md select-none pointer-events-none">
+            <Refrigerator className="w-7 h-7 text-white" strokeWidth={2.1} />
           </div>
         );
       default:

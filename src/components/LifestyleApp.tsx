@@ -566,7 +566,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
 
     if (finalCompletions > 0) {
       if (isNGN) {
-        const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '250000');
+        const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
         localStorage.setItem('monipay_balance', (moniBal + totalEarnings).toString());
 
         const txsStr = localStorage.getItem('monipay_transactions') || '[]';
@@ -588,7 +588,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
         window.dispatchEvent(new Event('monipay_external_update'));
       } else {
         const walletsStr = localStorage.getItem('polynational_wallets');
-        let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+        let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
         if (walletsStr) {
           try { wallets = JSON.parse(walletsStr); } catch (e) {}
         }
@@ -1030,7 +1030,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
         ? (applyingJob.specialApplicationFeeUSD || 100000) * 1000
         : (applyingJob.currency === 'NGN' ? applyingJob.numericAmount : applyingJob.numericAmount * 1000) * 0.5;
 
-      const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '148500');
+      const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
       if (moniBal < applicationFeeNGN) {
         setAppFeeErrorModal(`APPLICATION DECLINED: Insufficient funds in your MoniPay account (Required: ₦${applicationFeeNGN.toLocaleString()}).`);
         setIsSubmittingApp(false);
@@ -1065,7 +1065,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
         : (applyingJob.currency === 'USD' ? applyingJob.numericAmount : applyingJob.numericAmount) * 0.5;
 
       const walletsStr = localStorage.getItem('polynational_wallets');
-      let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+      let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
       if (walletsStr) {
         try { wallets = JSON.parse(walletsStr); } catch (e) {}
       }
@@ -1346,7 +1346,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
 
     if (demolitionBank === 'monipay') {
       const feeInNGN = 10000;
-      const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '148500');
+      const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
 
       if (moniBal < feeInNGN) {
         setDemolitionError("Transaction Declined: Insufficient funds.");
@@ -1378,7 +1378,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
     } else {
       const feeInUSD = 10;
       const walletsStr = localStorage.getItem('polynational_wallets');
-      let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+      let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
       if (walletsStr) {
         try { wallets = JSON.parse(walletsStr); } catch (e) {}
       }
@@ -1664,7 +1664,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
 
           if (isNGN || bank === 'monipay') {
             // MoniPay Payout (NGN)
-            const currentBal = parseFloat(localStorage.getItem('monipay_balance') || '250000');
+            const currentBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
             const updatedBal = currentBal + salaryAmt;
             localStorage.setItem('monipay_balance', updatedBal.toString());
 
@@ -1688,7 +1688,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
           } else {
             // Polynational Payout (USD)
             const walletsStr = localStorage.getItem('polynational_wallets');
-            let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+            let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
             if (walletsStr) {
               try { wallets = JSON.parse(walletsStr); } catch (e) {}
             }
@@ -1809,7 +1809,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
         ? (targetJob.specialApplicationFeeUSD || 100000) * 1000
         : (targetJob.currency === 'NGN' ? targetJob.numericAmount : targetJob.numericAmount * 1000) * 0.5;
 
-      const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '148500');
+      const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
       if (moniBal < applicationFeeNGN) {
         setReplaceFeeError(`APPLICATION DECLINED: Insufficient funds in your MoniPay account (Required: ₦${applicationFeeNGN.toLocaleString()}).`);
         setIsSubmittingReplacement(false);
@@ -1844,7 +1844,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
         : (targetJob.currency === 'USD' ? targetJob.numericAmount : targetJob.numericAmount) * 0.5;
 
       const walletsStr = localStorage.getItem('polynational_wallets');
-      let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+      let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
       if (walletsStr) {
         try { wallets = JSON.parse(walletsStr); } catch (e) {}
       }
@@ -2168,14 +2168,14 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
 
       // Check available balance in selected bank
       if (selectedInjectionBank === 'monipay') {
-        const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '148500');
+        const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
         if (moniBal < feeInNGN) {
           setInjectionError(`Transaction Declined: Insufficient Funds. Required fee is ₦${feeInNGN.toLocaleString()}, but your MoniPay balance is ₦${moniBal.toLocaleString()}.`);
           return;
         }
       } else {
         const walletsStr = localStorage.getItem('polynational_wallets');
-        let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+        let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
         if (walletsStr) {
           try { wallets = JSON.parse(walletsStr); } catch (e) {}
         }
@@ -2243,7 +2243,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
 
           // 4. IF (AND ONLY IF) STEP 3 SUCCEEDS, EXECUTE BANK BALANCE DEDUCTION AND RECEIPT SAVE
           if (selectedInjectionBank === 'monipay') {
-            const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '148500');
+            const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
             const updatedBal = Math.max(0, moniBal - feeInNGN);
             localStorage.setItem('monipay_balance', updatedBal.toString());
 
@@ -2267,7 +2267,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
 
           } else {
             const walletsStr = localStorage.getItem('polynational_wallets');
-            let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+            let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
             if (walletsStr) {
               try { wallets = JSON.parse(walletsStr); } catch (e) {}
             }
@@ -2498,7 +2498,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
       const payoutTxId = 'payout_prop_' + Date.now();
 
       if (isMoni) {
-        const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '250000');
+        const moniBal = parseFloat(localStorage.getItem('monipay_balance') || '0');
         const updatedBal = moniBal + prop.numericPrice;
         localStorage.setItem('monipay_balance', updatedBal.toString());
 
@@ -2520,7 +2520,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
         window.dispatchEvent(new Event('monipay_external_update'));
       } else {
         const walletsStr = localStorage.getItem('polynational_wallets');
-        let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
+        let wallets: Record<'usd' | 'eur' | 'gbp' | 'ngn', number> = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
         if (walletsStr) {
           try { wallets = JSON.parse(walletsStr); } catch (e) {}
         }

@@ -82,6 +82,9 @@ import { IPhoneSettingsView } from './IPhoneSettingsView';
 import { SettingsICloudView } from './SettingsICloudView';
 import { AppStoreUpdatesView } from './AppStoreUpdatesView';
 import { FilesApp } from './FilesApp';
+import { ProfileApp } from './ProfileApp';
+import { FoodoraHealthApp } from './FoodoraHealthApp';
+import { RefrigeratorApp } from './RefrigeratorApp';
 import {
   FileAttachmentMeta,
   registerSessionFile,
@@ -12515,6 +12518,29 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           systemTime={systemTime}
           onTriggerNotification={onTriggerNotification}
           addLog={addLog}
+          setActiveApp={setActiveApp}
+        />
+      );
+    case 'profile':
+      return (
+        <ProfileApp
+          systemTime={systemTime}
+          onTriggerNotification={onTriggerNotification}
+          setActiveApp={setActiveApp}
+        />
+      );
+    case 'foodora':
+      return (
+        <FoodoraHealthApp
+          systemTime={systemTime}
+          onTriggerNotification={onTriggerNotification}
+          setActiveApp={setActiveApp}
+        />
+      );
+    case 'refrigerator':
+      return (
+        <RefrigeratorApp
+          onTriggerNotification={onTriggerNotification}
           setActiveApp={setActiveApp}
         />
       );

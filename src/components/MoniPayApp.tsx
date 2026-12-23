@@ -296,7 +296,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
   // Core Account States
   const [availableBalance, setAvailableBalance] = useState<number>(() => {
     const saved = localStorage.getItem('monipay_balance');
-    return saved !== null ? parseFloat(saved) : 148500;
+    return saved !== null ? parseFloat(saved) : 0;
   });
   const [isBalanceMasked, setIsBalanceMasked] = useState<boolean>(false);
   const [userAccountNumber, setUserAccountNumber] = useState<string>(() => {
@@ -330,58 +330,13 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
         }
       } catch (e) {}
     }
-    const seed: Transaction[] = [
-      {
-        id: 'tx_1',
-        type: 'inbound',
-        title: 'Transfer from Sarah Jenkins',
-        subtitle: 'Access Bank • 0194827361',
-        amount: 45000,
-        timestampMs: nowMs - 2 * 3_600_000,
-        timeStr: formatOPayDateTime(nowMs - 2 * 3_600_000),
-        category: 'Deposits',
-        txType: 'Receive',
-        senderName: 'Sarah Jenkins',
-        receiverName: profileName,
-        bankName: 'Access Bank',
-        accountNo: '0194827361',
-        processingStatus: 'Successful',
-      },
-      {
-        id: 'tx_2',
-        type: 'outbound',
-        title: 'Transfer to Uber Technologies',
-        subtitle: 'MoniCard • Mobility services',
-        amount: 12500,
-        timestampMs: nowMs - 26 * 3_600_000,
-        timeStr: formatOPayDateTime(nowMs - 26 * 3_600_000),
-        category: 'Transfers',
-        txType: 'Send',
-        receiverName: 'Uber Technologies',
-        bankName: 'MoniBank',
-        processingStatus: 'Successful',
-      },
-      {
-        id: 'tx_3',
-        type: 'outbound',
-        title: 'Yonkers Groceries',
-        subtitle: 'Shopping mart',
-        amount: 30000,
-        timestampMs: nowMs - 78 * 3_600_000,
-        timeStr: formatOPayDateTime(nowMs - 78 * 3_600_000),
-        category: 'Transfers',
-        txType: 'Withdrawal',
-        receiverName: 'Yonkers Groceries',
-        bankName: 'MoniCard Terminal',
-        processingStatus: 'Successful',
-      }
-    ];
-    return normalizeTransactionsList(seed, nowMs);
+    return [];
   });
 
   // Persist MoniPay States to LocalStorage
   useEffect(() => {
     localStorage.setItem('monipay_balance', availableBalance.toString());
+    window.dispatchEvent(new Event('life_profile_request_sync'));
   }, [availableBalance]);
 
   useEffect(() => {
@@ -396,6 +351,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
 
   useEffect(() => {
     localStorage.setItem('monipay_transactions', JSON.stringify(transactions));
+    window.dispatchEvent(new Event('life_profile_request_sync'));
   }, [transactions]);
 
   // Sync state dynamically if an external event modification happens
@@ -673,6 +629,23 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
             setCustomTransferBank(resolvedToolsBank);
             setIsResolvingAccount(false);
           }, 400);
+          return () => clearTimeout(timer);
+        }
+        const rawFoodora = localStorage.getItem('foodoraCheckoutSession');
+        const foodoraSession = rawFoodora ? JSON.parse(rawFoodora) : null;
+        if (
+          foodoraSession &&
+          foodoraSession.status === 'awaiting_payment' &&
+          String(foodoraSession.accountNumber).trim() === cleaned
+        ) {
+          setIsResolvingAccount(true);
+          const timer = setTimeout(() => {
+            setResolvedName('Foodora');
+            setCustomRecipientName('Foodora');
+            setResolvedBankLabel('Foodora Health');
+            setIsRecipientLocked(true);
+            setIsResolvingAccount(false);
+          }, 300);
           return () => clearTimeout(timer);
         }
         if (isGobetDepositAccountNumber(cleaned)) {
