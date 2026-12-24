@@ -25,6 +25,7 @@ export const KASH_ACTIVE_PROFILE_KEY = 'kash_active_profile_v1';
 export const KASH_SEND_DRAFT_KEY = 'kash_send_draft_v1';
 export const KASH_THEME_KEY = 'kash_theme_v1';
 export const KASH_PROFILE_EVENT = 'kash_profile_updated';
+const KASH_DELIVERED_MAILS_KEY = 'kash_delivered_mail_ids_v1';
 
 export type KashCurrency = 'ngn' | 'usd' | 'eur' | 'gbp' | 'btc';
 
@@ -90,6 +91,16 @@ export interface KashTransaction {
   note: string;
   refId: string;
   createdAt: number;
+  recipientMailDelivered?: boolean;
+  recipientMail?: {
+    sender: string;
+    senderEmail: string;
+    toName: string;
+    toEmail: string;
+    subject: string;
+    preview: string;
+    body: string;
+  };
 }
 
 export interface KashSendDraft {
@@ -737,6 +748,76 @@ export function subscribeToKashTransactions(
   );
 }
 
+function readDeliveredMailIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(KASH_DELIVERED_MAILS_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.filter((v) => typeof v === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function markDeliveredMailIdLocal(id: string): void {
+  try {
+    const set = readDeliveredMailIds();
+    set.add(id);
+    const trimmed = Array.from(set).slice(-200);
+    localStorage.setItem(KASH_DELIVERED_MAILS_KEY, JSON.stringify(trimmed));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+/**
+ * Listens for undelivered incoming KASH emails stored on the recipient's own
+ * Firestore transactions and delivers them strictly to the recipient's Mail app.
+ */
+export function subscribeToIncomingKashEmails(username: string): () => void {
+  const norm = normalizeKashUsername(username);
+  if (!norm) return () => {};
+
+  const q = query(
+    collection(db, KASH_TX_COLLECTION),
+    where('ownerUsername', '==', norm),
+    where('recipientMailDelivered', '==', false),
+    limit(20)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const deliveredLocal = readDeliveredMailIds();
+      snap.docs.forEach((d) => {
+        const tx = d.data() as KashTransaction;
+        if (!tx?.id || !tx.recipientMail || tx.recipientMailDelivered) return;
+        if (deliveredLocal.has(tx.id)) return;
+
+        markDeliveredMailIdLocal(tx.id);
+        deliveredLocal.add(tx.id);
+
+        dispatchVirtualMail({
+          sender: tx.recipientMail.sender,
+          senderEmail: tx.recipientMail.senderEmail,
+          toName: tx.recipientMail.toName,
+          toEmail: tx.recipientMail.toEmail,
+          subject: tx.recipientMail.subject,
+          preview: tx.recipientMail.preview,
+          body: tx.recipientMail.body,
+        });
+
+        void updateDoc(doc(db, KASH_TX_COLLECTION, tx.id), {
+          recipientMailDelivered: true,
+        }).catch(() => {});
+      });
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, KASH_TX_COLLECTION);
+    }
+  );
+}
+
 async function writeKashTransaction(tx: KashTransaction): Promise<void> {
   try {
     await setDoc(doc(db, KASH_TX_COLLECTION, tx.id), tx);
@@ -837,6 +918,16 @@ export async function sendKashToKashUser(params: {
       createdAt: now,
     };
 
+    const recipientMailPayload = {
+      sender: 'KASH',
+      senderEmail: 'alerts@kash.com',
+      toName: recipientData.fullName,
+      toEmail: recipientData.email,
+      subject: `${senderData.fullName} sent you ${formatted}`,
+      preview: `${senderData.fullName} (@${senderData.username}) just sent you ${formatted}${usdNote} on KASH.`,
+      body: `Hi ${recipientData.fullName},\n\nGreat news! ${senderData.fullName} (@${senderData.username}) sent you ${formatted}${usdNote} on KASH.\n\n• From: ${senderData.fullName}\n• Amount Received: ${formatted}${usdNote}\n• Reference: ${refId}\n• Available Immediately in your ${params.currency.toUpperCase()} wallet.\n\nOpen KASH anytime to view your updated balance.\n\nBest regards,\nKASH Transfers`,
+    };
+
     const inTx: KashTransaction = {
       id: `ksh_in_${now}_${Math.random().toString(36).slice(2, 6)}`,
       ownerUsername: rUser,
@@ -852,32 +943,24 @@ export async function sendKashToKashUser(params: {
       note: `Received from @${senderData.username}`,
       refId,
       createdAt: now,
+      // Delivered ONLY to the recipient's device via Firestore subscription
+      recipientMailDelivered: false,
+      recipientMail: recipientMailPayload,
     };
 
     await Promise.all([writeKashTransaction(outTx), writeKashTransaction(inTx)]);
 
     clearKashSendDraft();
 
-    // Email script to sender
+    // Only dispatch the sender's confirmation email on the sender's device
     dispatchVirtualMail({
       sender: 'KASH',
       senderEmail: 'alerts@kash.com',
       toName: senderData.fullName,
       toEmail: senderData.email,
       subject: `You sent ${formatted} to ${recipientData.fullName}`,
-      preview: `Transfer of ${formatted}${usdNote} to @${recipientData.username} completed.`,
-      body: `Hi ${senderData.fullName},\n\nYour KASH transfer was delivered instantly.\n\n• Recipient: ${recipientData.fullName} (@${recipientData.username})\n• Amount Sent: ${formatted}${usdNote}\n• Reference: ${refId}\n• Status: Completed\n\nThank you for using KASH!`,
-    });
-
-    // Proper incoming email script for recipient
-    dispatchVirtualMail({
-      sender: 'KASH',
-      senderEmail: 'alerts@kash.com',
-      toName: recipientData.fullName,
-      toEmail: recipientData.email,
-      subject: `${senderData.fullName} sent you ${formatted}`,
-      preview: `${senderData.fullName} (@${senderData.username}) just sent you ${formatted}${usdNote} on KASH.`,
-      body: `Hi ${recipientData.fullName},\n\nGreat news! ${senderData.fullName} (@${senderData.username}) sent you ${formatted}${usdNote} on KASH.\n\n• From: ${senderData.fullName}\n• Amount Received: ${formatted}${usdNote}\n• Reference: ${refId}\n• Available Immediately in your ${params.currency.toUpperCase()} wallet.\n\nOpen KASH anytime to view your updated balance.\n\nBest regards,\nKASH Transfers`,
+      preview: `Transfer of ${formatted}${usdNote} to ${recipientData.fullName} (@${recipientData.username}) completed.`,
+      body: `Hi ${senderData.fullName},\n\nYou sent ${formatted}${usdNote} to ${recipientData.fullName} (@${recipientData.username}) on KASH.\n\n• Recipient: ${recipientData.fullName} (@${recipientData.username})\n• Amount Sent: ${formatted}${usdNote}\n• Reference: ${refId}\n• Status: Completed\n\nThank you for using KASH!`,
     });
 
     dispatchOsNotification('KASH Transfer Sent', `Sent ${formatted}${usdNote} to ${recipientData.fullName}.`);
@@ -1235,6 +1318,24 @@ export async function creditKashFromExternal(params: {
       recipient = { ...recipient, balances: { ...recipient.balances, [params.currency]: next } };
     });
 
+    const formatted = formatKashMoney(amount, params.currency);
+    const extraUsd =
+      params.currency === 'btc' && params.usdEquivalent
+        ? ` ($${params.usdEquivalent.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
+        : '';
+
+    const activeLocalUsername = getStoredKashUsername();
+    const isCurrentDeviceOwner = activeLocalUsername && activeLocalUsername === recipient.username;
+    const creditMailPayload = {
+      sender: 'KASH',
+      senderEmail: 'alerts@kash.com',
+      toName: recipient.fullName,
+      toEmail: recipient.email,
+      subject: `KASH Credit Alert: ${formatted} received from ${params.channel}`,
+      preview: `Your KASH ${params.currency.toUpperCase()} wallet was credited with ${formatted}${extraUsd}.`,
+      body: `Hi ${recipient.fullName},\n\nYour KASH account (@${recipient.username}) just received ${formatted}${extraUsd} from ${params.channel}.\n\n• Sender: ${params.senderDisplayName}\n• Reference: ${params.refId}\n• Updated ${params.currency.toUpperCase()} Balance: ${formatKashMoney(recipient.balances[params.currency], params.currency)}\n\nThank you for choosing KASH!`,
+    };
+
     await writeKashTransaction({
       id: `ksh_dep_${now}_${Math.random().toString(36).slice(2, 6)}`,
       ownerUsername: recipient.username,
@@ -1249,25 +1350,14 @@ export async function creditKashFromExternal(params: {
       note: `Funded via ${params.channel}`,
       refId: params.refId,
       createdAt: now,
+      recipientMailDelivered: Boolean(isCurrentDeviceOwner),
+      recipientMail: isCurrentDeviceOwner ? undefined : creditMailPayload,
     });
 
-    const formatted = formatKashMoney(amount, params.currency);
-    const extraUsd =
-      params.currency === 'btc' && params.usdEquivalent
-        ? ` ($${params.usdEquivalent.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
-        : '';
-
-    dispatchVirtualMail({
-      sender: 'KASH',
-      senderEmail: 'alerts@kash.com',
-      toName: recipient.fullName,
-      toEmail: recipient.email,
-      subject: `KASH Credit Alert: ${formatted} received from ${params.channel}`,
-      preview: `Your KASH ${params.currency.toUpperCase()} wallet was credited with ${formatted}${extraUsd}.`,
-      body: `Hi ${recipient.fullName},\n\nYour KASH account (@${recipient.username}) just received ${formatted}${extraUsd} from ${params.channel}.\n\n• Sender: ${params.senderDisplayName}\n• Reference: ${params.refId}\n• Updated ${params.currency.toUpperCase()} Balance: ${formatKashMoney(recipient.balances[params.currency], params.currency)}\n\nThank you for choosing KASH!`,
-    });
-
-    dispatchOsNotification('KASH Credited', `Received ${formatted}${extraUsd} via ${params.channel}.`);
+    if (isCurrentDeviceOwner) {
+      dispatchVirtualMail(creditMailPayload);
+      dispatchOsNotification('KASH Credited', `Received ${formatted}${extraUsd} via ${params.channel}.`);
+    }
     return { ok: true, recipient };
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `${KASH_USERS_COLLECTION}/${norm}`);

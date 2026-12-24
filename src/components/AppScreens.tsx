@@ -1909,8 +1909,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   ]);
 
   // SAFARI
-  const [safariUrl, setSafariUrl] = useState('https://www.apple.com');
-  const [safariHistory, setSafariHistory] = useState(['https://www.apple.com', 'https://ai.studio/build', 'https://github.com']);
+  const [safariUrl, setSafariUrl] = useState('');
+  const [safariHistory, setSafariHistory] = useState(['https://www.apple.com', 'https://github.com']);
 
   // SKILLS PROGRESSION STATE
   const [skills, setSkills] = useState<SkillProgress[]>(() => {

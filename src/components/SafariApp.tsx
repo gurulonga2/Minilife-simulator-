@@ -43,21 +43,27 @@ export const SafariApp: React.FC<SafariAppProps> = ({
   setActiveApp
 }) => {
   const [url, setUrl] = useState<string>(() => {
-    return localStorage.getItem('safari_url_input_v1') || localStorage.getItem('safari_active_url_v1') || 'https://ai.studio/build';
+    const saved = localStorage.getItem('safari_url_input_v1') || localStorage.getItem('safari_active_url_v1') || '';
+    return saved.toLowerCase().includes('ai.studio') ? '' : saved;
   });
   const [activeTabUrl, setActiveTabUrl] = useState<string>(() => {
-    return localStorage.getItem('safari_active_url_v1') || 'https://ai.studio/build';
+    const saved = localStorage.getItem('safari_active_url_v1') || '';
+    return saved.toLowerCase().includes('ai.studio') ? '' : saved;
   });
 
   useEffect(() => {
     if (activeTabUrl) {
       localStorage.setItem('safari_active_url_v1', activeTabUrl);
+    } else {
+      localStorage.removeItem('safari_active_url_v1');
     }
   }, [activeTabUrl]);
 
   useEffect(() => {
     if (url) {
       localStorage.setItem('safari_url_input_v1', url);
+    } else {
+      localStorage.removeItem('safari_url_input_v1');
     }
   }, [url]);
   
@@ -566,10 +572,16 @@ export const SafariApp: React.FC<SafariAppProps> = ({
   };
 
   const handleNavigate = (targetUrl: string) => {
-    setUrl(targetUrl);
-    setActiveTabUrl(targetUrl);
-    localStorage.setItem('safari_active_url_v1', targetUrl);
-    localStorage.setItem('safari_url_input_v1', targetUrl);
+    const trimmed = targetUrl.trim();
+    setUrl(trimmed);
+    setActiveTabUrl(trimmed);
+    if (trimmed) {
+      localStorage.setItem('safari_active_url_v1', trimmed);
+      localStorage.setItem('safari_url_input_v1', trimmed);
+    } else {
+      localStorage.removeItem('safari_active_url_v1');
+      localStorage.removeItem('safari_url_input_v1');
+    }
   };
 
   const normalizedUrl = activeTabUrl
@@ -739,9 +751,9 @@ export const SafariApp: React.FC<SafariAppProps> = ({
       <div className="px-2.5 pb-2.5 pt-12 bg-zinc-900 border-b border-zinc-800 shrink-0 space-y-1.5 shadow-md">
         <div className="flex items-center gap-2">
           <button 
-            onClick={() => handleNavigate('https://ai.studio/build')}
+            onClick={() => handleNavigate('')}
             className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition"
-            title="Back to Home"
+            title="Clear Page"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -755,7 +767,8 @@ export const SafariApp: React.FC<SafariAppProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleNavigate(url);
               }}
-              className="flex-1 bg-transparent border-none focus:outline-none text-xs text-zinc-200 font-mono"
+              placeholder="Search or enter website name"
+              className="flex-1 bg-transparent border-none focus:outline-none text-xs text-zinc-200 placeholder:text-zinc-500 font-mono"
             />
             <button 
               onClick={() => handleNavigate(url)} 
@@ -769,16 +782,6 @@ export const SafariApp: React.FC<SafariAppProps> = ({
 
         {/* Quick portal shortcut bar */}
         <div className="flex items-center gap-2 text-[9px] font-mono overflow-x-auto px-1 pt-0.5">
-          <button 
-            onClick={() => handleNavigate('https://ai.studio/build')}
-            className={`px-2 py-0.5 rounded-md border transition whitespace-nowrap ${
-              activeTabUrl === 'https://ai.studio/build' 
-                ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 font-bold' 
-                : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
-            }`}
-          >
-            ⭐ Google AI Studio
-          </button>
           <button 
             onClick={() => handleNavigate('https://logs.com')}
             className={`px-2 py-0.5 rounded-md border transition whitespace-nowrap ${
@@ -1167,7 +1170,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
             </div>
 
           </div>
-        ) : (
+        ) : !activeTabUrl.trim() ? null : (
           /* STANDARD WEBPAGE VIEW */
           <div className="border border-indigo-900/40 p-4 rounded-2xl bg-indigo-950/20 mb-3 text-center space-y-2">
             <Globe className="w-7 h-7 mx-auto text-indigo-400" />

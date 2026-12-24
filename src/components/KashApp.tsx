@@ -57,6 +57,7 @@ import {
   saveKashSendDraft,
   saveStoredKashSession,
   sendKashToKashUser,
+  subscribeToIncomingKashEmails,
   subscribeToKashProfile,
   subscribeToKashTransactions,
   updateKashAvatar,
@@ -304,10 +305,14 @@ export const KashApp: React.FC<KashAppProps> = ({
     const unsubTx = subscribeToKashTransactions(sessionUsername, (txs) => {
       setTransactions(txs);
     });
+    const unsubMail = requireFreshLogin
+      ? subscribeToIncomingKashEmails(sessionUsername)
+      : () => {};
     void processMaturedKashSavings(getSimulatedTime());
     return () => {
       unsubProfile();
       unsubTx();
+      unsubMail();
     };
   }, [sessionUsername, requireFreshLogin]);
 

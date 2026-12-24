@@ -68,6 +68,11 @@ import {
   subscribeToPolancoCarsLive,
   subscribeToShopitProductsLive,
 } from './lib/adminPortal';
+import {
+  KASH_PROFILE_EVENT,
+  getStoredKashUsername,
+  subscribeToIncomingKashEmails,
+} from './lib/kash';
 
 export default function App() {
   const [activeApp, setActiveApp] = useState<string | null>(null);
@@ -214,10 +219,29 @@ export default function App() {
     const unsubPolancoLive = subscribeToPolancoCarsLive();
     const unsubShopitLive = subscribeToShopitProductsLive();
 
+    let unsubKashEmails: (() => void) | null = null;
+    let activeKashEmailUser = '';
+    const syncKashEmailSub = () => {
+      const nextUser = getStoredKashUsername() || '';
+      if (nextUser === activeKashEmailUser) return;
+      if (unsubKashEmails) {
+        unsubKashEmails();
+        unsubKashEmails = null;
+      }
+      activeKashEmailUser = nextUser;
+      if (nextUser) {
+        unsubKashEmails = subscribeToIncomingKashEmails(nextUser);
+      }
+    };
+    syncKashEmailSub();
+    window.addEventListener(KASH_PROFILE_EVENT, syncKashEmailSub);
+
     return () => {
       stopScheduler();
       unsubPolancoLive();
       unsubShopitLive();
+      window.removeEventListener(KASH_PROFILE_EVENT, syncKashEmailSub);
+      if (unsubKashEmails) unsubKashEmails();
     };
   }, []);
 
