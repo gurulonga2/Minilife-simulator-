@@ -37,6 +37,11 @@ import {
   type MonipayLoan,
   type CollateralAsset,
 } from '../lib/monipayLoan';
+import {
+  findKashUserByAccountNumber,
+  creditKashFromExternal,
+  type KashUserProfile,
+} from '../lib/kash';
 
 interface MoniPayAppProps {
   systemTime: Date;
@@ -387,6 +392,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
   const [resolvedBankLabel, setResolvedBankLabel] = useState<string>('');
   const [isEditingResolvedName, setIsEditingResolvedName] = useState<boolean>(false);
   const [isRecipientLocked, setIsRecipientLocked] = useState<boolean>(false);
+  const [matchedKashRecipient, setMatchedKashRecipient] = useState<KashUserProfile | null>(null);
   const [customRecipientName, setCustomRecipientName] = useState<string>('');
   const [isResolvingAccount, setIsResolvingAccount] = useState<boolean>(false);
   const [isProcessingTransaction, setIsProcessingTransaction] = useState<boolean>(false);
@@ -668,7 +674,25 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
       setIsResolvingAccount(true);
       setResolvedName('');
       setResolvedBankLabel('');
-      const timer = setTimeout(() => {
+      setMatchedKashRecipient(null);
+      let cancelledLookup = false;
+      const timer = setTimeout(async () => {
+        if (/^\d{10}$/.test(cleaned)) {
+          const kashUser = await findKashUserByAccountNumber(cleaned);
+          if (cancelledLookup) return;
+          if (kashUser) {
+            setMatchedKashRecipient(kashUser);
+            setResolvedName(kashUser.fullName);
+            setCustomRecipientName(kashUser.fullName);
+            setResolvedBankLabel('KASH');
+            setTransferBank('Other');
+            setCustomTransferBank('KASH');
+            setIsRecipientLocked(true);
+            setIsResolvingAccount(false);
+            return;
+          }
+        }
+        if (cancelledLookup) return;
         // Mock deterministic names
         const suffix = cleaned.slice(-3);
         let name = "Sarah Jenkins";
@@ -682,11 +706,15 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
         setCustomRecipientName(name);
         setResolvedBankLabel('');
         setIsResolvingAccount(false);
-      }, 1800);
-      return () => clearTimeout(timer);
+      }, 450);
+      return () => {
+        cancelledLookup = true;
+        clearTimeout(timer);
+      };
     } else {
       setResolvedName('');
       setResolvedBankLabel('');
+      setMatchedKashRecipient(null);
       setIsRecipientLocked(false);
       setIsResolvingAccount(false);
     }
@@ -960,12 +988,28 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
         window.dispatchEvent(new Event('storage_inventory_updated'));
       }
       
+      // If sending to a real KASH 10-digit account, credit their KASH NGN balance in cloud + trigger KASH email
+      if (
+        matchedKashRecipient &&
+        matchedKashRecipient.accountNumber === cleanedAcct
+      ) {
+        void creditKashFromExternal({
+          recipientUsername: matchedKashRecipient.username,
+          currency: 'ngn',
+          amount: amt,
+          channel: 'MoniPay',
+          senderDisplayName: profileName,
+          refId: txNo,
+        });
+      }
+
       // Clear inputs
       setTransferTargetAcct('');
       setTransferAmount('');
       setTransferBank('MoniBank');
       setCustomTransferBank('');
       setResolvedName('');
+      setMatchedKashRecipient(null);
       setIsProcessingTransaction(false);
       setCurrentScreen('receipt');
     }, 4000);

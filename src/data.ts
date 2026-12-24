@@ -44,6 +44,7 @@ export const INITIAL_APPS: AppConfig[] = [
   { id: 'profile', name: 'Profile', iconType: 'profile', color: 'bg-emerald-600' },
   { id: 'foodora', name: 'Foodora Health', iconType: 'foodora', color: 'bg-[#d70f64]' },
   { id: 'refrigerator', name: 'Refrigerator', iconType: 'refrigerator', color: 'bg-sky-600' },
+  { id: 'kash', name: 'KASH', iconType: 'kash', color: 'bg-zinc-950' },
 ];
 
 export const DOCK_APPS: AppConfig[] = [

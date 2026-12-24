@@ -58,6 +58,7 @@ const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?
   profile: { name: 'Profile', iconType: 'profile' },
   foodora: { name: 'Foodora Health', iconType: 'foodora' },
   refrigerator: { name: 'Refrigerator', iconType: 'refrigerator' },
+  kash: { name: 'KASH', iconType: 'kash' },
 };
 
 export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
@@ -651,6 +652,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
         return (
           <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-sky-400 via-cyan-600 to-blue-700 flex items-center justify-center shadow-md select-none pointer-events-none">
             <Refrigerator className="w-7 h-7 text-white" strokeWidth={2.1} />
+          </div>
+        );
+      case 'kash':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-[#18181B] via-[#09090B] to-[#000000] border border-white/15 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
+            <div className="absolute -top-5 -right-5 w-11 h-11 rounded-full bg-amber-300/20 blur-md" />
+            <span className="text-white font-black text-[22px] tracking-tighter leading-none">K</span>
+            <span className="text-[6px] font-black tracking-[0.22em] text-amber-200 uppercase mt-0.5 leading-none">
+              KASH
+            </span>
           </div>
         );
       default:

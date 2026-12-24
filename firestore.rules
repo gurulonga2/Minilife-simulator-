@@ -49,6 +49,18 @@ service cloud.firestore {
         allow read, write: if true;
       }
     }
+    match /kash_users/{username} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
+    match /kash_transactions/{txId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
     match /{document=**} {
       allow read, write: if true;
     }

@@ -198,7 +198,8 @@ function isGlobalReservedKey(k: string): boolean {
     k === 'life_local_accounts_index_v1' ||
     k.startsWith('life_profile_avatar_') ||
     k === 'foodoraCheckoutSession' ||
-    k.startsWith('foodora_')
+    k.startsWith('foodora_') ||
+    k.startsWith('kash_')
   ) {
     return true;
   }

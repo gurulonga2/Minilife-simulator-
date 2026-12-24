@@ -6,6 +6,7 @@ import {
 import { LogsMarketplace } from './LogsMarketplace';
 import { EverythingFbApp } from './EverythingFbApp';
 import { ToolsComSite } from './ToolsComSite';
+import { KashApp } from './KashApp';
 
 interface SafariAppProps {
   systemTime: Date;
@@ -580,6 +581,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
   const isLogsMarketplace = normalizedUrl === 'logs.com';
   const isEverythingFb = normalizedUrl === 'everythingfb.com';
   const isToolsCom = normalizedUrl === 'tools.com';
+  const isKashCom = normalizedUrl === 'kash.com';
   const isCCVDarkweb = normalizedUrl === 'debitcardccv.com';
   const isLogsPortal = activeTabUrl === 'lightweb.log.com' || activeTabUrl === 'darkweb.logs.com';
   const hasCCVAccess = ccvSubExpiresAt > Date.now();
@@ -807,6 +809,16 @@ export const SafariApp: React.FC<SafariAppProps> = ({
           >
             tools.com
           </button>
+          <button 
+            onClick={() => handleNavigate('https://kash.com')}
+            className={`px-2 py-0.5 rounded-md border transition whitespace-nowrap ${
+              isKashCom
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/50 font-bold'
+                : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+            }`}
+          >
+            kash.com
+          </button>
         </div>
       </div>
 
@@ -831,6 +843,15 @@ export const SafariApp: React.FC<SafariAppProps> = ({
             addLog={addLog}
             setActiveApp={setActiveApp}
           />
+        ) : isKashCom ? (
+          <div className="-m-3 h-[calc(100%+1.5rem)] overflow-hidden">
+            <KashApp
+              systemTime={systemTime}
+              onTriggerNotification={onTriggerNotification}
+              addLog={addLog}
+              requireFreshLogin={true}
+            />
+          </div>
         ) : /* INTERCEPTION FOR DEBITCARDCCV.COM */
         isCCVDarkweb ? (
           !vpnConnected ? (

@@ -84,6 +84,7 @@ import { FilesApp } from './FilesApp';
 import { ProfileApp } from './ProfileApp';
 import { FoodoraHealthApp } from './FoodoraHealthApp';
 import { RefrigeratorApp } from './RefrigeratorApp';
+import { KashApp } from './KashApp';
 import {
   FileAttachmentMeta,
   registerSessionFile,
@@ -11756,6 +11757,14 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         <RefrigeratorApp
           onTriggerNotification={onTriggerNotification}
           setActiveApp={setActiveApp}
+        />
+      );
+    case 'kash':
+      return (
+        <KashApp
+          systemTime={systemTime}
+          onTriggerNotification={onTriggerNotification}
+          addLog={addLog}
         />
       );
     default:

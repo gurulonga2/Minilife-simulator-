@@ -13,6 +13,11 @@ import {
   SHOPIT_DELIVERY_FEE_USD,
 } from '../lib/shopitDb';
 import { getSimulatedTime } from '../lib/time';
+import {
+  findKashUserByEmail,
+  creditKashFromExternal,
+  type KashUserProfile,
+} from '../lib/kash';
 
 interface PolynationalAppProps {
   systemTime: Date;
@@ -205,6 +210,26 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
   const [wireSwift, setWireSwift] = useState<string>('');
   const [wireAmount, setWireAmount] = useState<string>('');
   const [wireError, setWireError] = useState<string>('');
+  const [kashWireRecipient, setKashWireRecipient] = useState<KashUserProfile | null>(null);
+
+  useEffect(() => {
+    const val = wireName.trim().toLowerCase();
+    if (!val.includes('@') || !val.includes('.')) {
+      setKashWireRecipient(null);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      const found = await findKashUserByEmail(val);
+      if (!cancelled) {
+        setKashWireRecipient(found);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [wireName]);
 
   useEffect(() => {
     if (pendingPayment && pendingPayment.bankType === 'polynational') {
@@ -749,11 +774,12 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
       setWireError('Recipient Full Name is required.');
       return;
     }
-    if (!wireIban.trim()) {
+    const effectiveIban = wireIban.trim() || (kashWireRecipient ? kashWireRecipient.email : '');
+    if (!effectiveIban) {
       setWireError('Recipient IBAN or Account Number is required.');
       return;
     }
-    const effectiveSwift = wireSwift.trim() || 'POLAUS33';
+    const effectiveSwift = wireSwift.trim() || (kashWireRecipient ? 'KASHGLBL' : 'POLAUS33');
 
     if (wallets[wireFrom] < amt) {
       setWireError(`Insufficient available balance in your active ${wireFrom.toUpperCase()} wallet.`);
@@ -781,11 +807,11 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
       const newTx: PNTransaction = {
         id: txId,
         type: 'Debit',
-        source: `Wire to ${wireName}`,
+        source: `Wire to ${kashWireRecipient ? `KASH (${kashWireRecipient.fullName})` : wireName}`,
         amount: amt,
         currency: wireFrom.toUpperCase() as any,
         timestamp: txTime,
-        accountNumber: wireIban.trim(),
+        accountNumber: effectiveIban,
         createdAt,
       };
 
@@ -801,10 +827,10 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
       try { existingWireHistory = JSON.parse(existingWireHistoryStr); } catch (e) {}
       const wireRecord = {
         id: txId,
-        accountNumber: wireIban.trim(),
-        iban: wireIban.trim(),
+        accountNumber: effectiveIban,
+        iban: effectiveIban,
         swift: effectiveSwift,
-        recipientName: wireName.trim(),
+        recipientName: kashWireRecipient ? kashWireRecipient.fullName : wireName.trim(),
         amount: amt,
         currency: wireFrom.toUpperCase(),
         timestamp: txTime,
@@ -816,31 +842,44 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
       
       // Generate global receipt details
       const refId = 'PLN-WT-' + Math.floor(10000000 + Math.random() * 90000000) + '-WT';
+      const displayRecipient = kashWireRecipient ? kashWireRecipient.fullName : wireName;
       const receiptDetails = {
         type: 'wire' as const,
         amount: amt,
         currency: wireFrom.toUpperCase() as 'USD' | 'EUR' | 'GBP' | 'NGN',
-        recipientName: wireName,
-        recipientDetails: `${wireCountryFlag} ${wireCountry} • IBAN: ${wireIban}`,
+        recipientName: displayRecipient,
+        recipientDetails: `${wireCountryFlag} ${wireCountry} • ${kashWireRecipient ? `KASH: ${effectiveIban}` : `IBAN: ${effectiveIban}`}`,
         rateApplied: '1.0000 (No conversion premium)',
         refId,
         timeStr: txTime
       };
 
       setActiveReceipt(receiptDetails);
-      addLog(`Polynational: Completed Wire to ${wireName} - ${walletConfigs[wireFrom].symbol}${amt}`);
+      addLog(`Polynational: Completed Wire to ${displayRecipient} - ${walletConfigs[wireFrom].symbol}${amt}`);
 
       // Dispatch mail notification for outgoing Wire
       window.dispatchEvent(new CustomEvent('send_virtual_mail', {
         detail: {
           sender: 'Polynational Swiss Bank',
           subject: 'Outbound Remittance SWIFT Advice',
-          preview: `Wire of ${walletConfigs[wireFrom].symbol}${amt.toLocaleString()} to ${wireName} initiated.`,
-          body: `Dear Edward Azubuike,\n\nWe confirm the authorization and processing of your international SWIFT Outbound Wire Transfer.\n\nTransaction Specifications:\n- Remittance Reference: ${refId}\n- Source Portfolio: Swiss Core (${wireFrom.toUpperCase()})\n- Sent Amount: -${walletConfigs[wireFrom].symbol}${amt.toLocaleString()}\n- Recipient Full Name: ${wireName}\n- Recipient Registry IBAN: ${wireIban}\n- Destination: ${wireCountryFlag} ${wireCountry}\n- Value Timestamp: ${txTime}\n\nYour portfolio is debited instantly. Should you wish to dispute this wire, consult your bespoke Polynational Private Banker immediately.\n\nSincerely,\nPolynational Capital Remittances Division`
+          preview: `Wire of ${walletConfigs[wireFrom].symbol}${amt.toLocaleString()} to ${displayRecipient} initiated.`,
+          body: `Dear ${profile.name},\n\nWe confirm the authorization and processing of your international SWIFT Outbound Wire Transfer.\n\nTransaction Specifications:\n- Remittance Reference: ${refId}\n- Source Portfolio: Swiss Core (${wireFrom.toUpperCase()})\n- Sent Amount: -${walletConfigs[wireFrom].symbol}${amt.toLocaleString()}\n- Recipient Full Name: ${displayRecipient}\n- Recipient Registry IBAN: ${effectiveIban}\n- Destination: ${wireCountryFlag} ${wireCountry}\n- Value Timestamp: ${txTime}\n\nYour portfolio is debited instantly. Should you wish to dispute this wire, consult your bespoke Polynational Private Banker immediately.\n\nSincerely,\nPolynational Capital Remittances Division`
         }
       }));
 
-      onTriggerNotification("Wire Successful", `Sent ${walletConfigs[wireFrom].symbol}${amt} to ${wireName}.`);
+      onTriggerNotification("Wire Successful", `Sent ${walletConfigs[wireFrom].symbol}${amt} to ${displayRecipient}.`);
+
+      if (kashWireRecipient) {
+        void creditKashFromExternal({
+          recipientUsername: kashWireRecipient.username,
+          currency: wireFrom,
+          amount: amt,
+          channel: 'Polynational',
+          senderDisplayName: profile.name,
+          refId,
+        });
+        setKashWireRecipient(null);
+      }
 
       // Handle custom Shopit checkout / listing upload hook
       if (pendingPayment) {
@@ -1653,11 +1692,17 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                 <input 
                   id="pn_wire_name_input"
                   type="text"
-                  placeholder="Recipient Full Name"
+                  placeholder="Recipient Full Name or KASH email"
                   value={wireName}
                   onChange={(e) => setWireName(e.target.value)}
                   className="w-full bg-[#121E45] border border-[#1A2C64] rounded-lg p-2 text-xs text-white focus:outline-none focus:border-amber-500/50"
                 />
+                {kashWireRecipient && (
+                  <p className="mt-1 text-[9.5px] font-bold text-emerald-400 flex items-center gap-1">
+                    <CheckCircle className="w-3 h-3 shrink-0" />
+                    KASH Account Detected: {kashWireRecipient.fullName} (@{kashWireRecipient.username})
+                  </p>
+                )}
               </div>
 
               <div>

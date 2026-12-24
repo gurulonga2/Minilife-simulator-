@@ -22,6 +22,7 @@ import { processShopitDeliveriesTick } from './shopitDb';
 import { processMonipayLoanTick } from './monipayLoan';
 import { checkAndCompletePendingFoodoraCheckout } from './foodora';
 import { tickUserHealthLifecycle } from './lifeProfile';
+import { processMaturedKashSavings } from './kash';
 
 /**
  * Throttled / change-only localStorage setter:
@@ -219,6 +220,7 @@ export function startOsBackgroundScheduler(
 
       ensureForYouFeed(nowSim);
       ensureLogsInventory(nowSim);
+      void processMaturedKashSavings(nowSim);
 
       const summary = processActiveXAdsTick(nowSim);
       if (summary.changed && summary.alertTitle && summary.alertBody) {

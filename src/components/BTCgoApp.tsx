@@ -19,6 +19,11 @@ import {
   AlertCircle,
   User
 } from 'lucide-react';
+import {
+  findKashUserByBtcAddress,
+  creditKashFromExternal,
+  type KashUserProfile,
+} from '../lib/kash';
 
 interface BTCgoAppProps {
   systemTime: Date;
@@ -156,6 +161,7 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
   const [sendBtcUnit, setSendBtcUnit] = useState<'BTC' | 'USD'>('USD');
   const [sendBtcAmount, setSendBtcAmount] = useState<string>('');
   const [sendBtcError, setSendBtcError] = useState<string>('');
+  const [kashBtcRecipient, setKashBtcRecipient] = useState<KashUserProfile | null>(null);
 
   // Send to Polynational Form States
   const [polyUsdAmount, setPolyUsdAmount] = useState<string>('');
@@ -186,6 +192,46 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
   useEffect(() => {
     localStorage.setItem('btcgo_transactions', JSON.stringify(transactions));
   }, [transactions]);
+
+  // Listen for external balance credits (e.g. KASH -> BTCgo withdrawals)
+  useEffect(() => {
+    const syncExternal = () => {
+      const savedBal = localStorage.getItem('btcgo_btc_balance');
+      if (savedBal !== null) {
+        const parsed = parseFloat(savedBal);
+        if (!isNaN(parsed) && parsed >= 0) setBtcBalance(parsed);
+      }
+      const savedTxs = localStorage.getItem('btcgo_transactions');
+      if (savedTxs) {
+        try {
+          const parsed = JSON.parse(savedTxs);
+          if (Array.isArray(parsed)) setTransactions(parsed);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('btcgo_external_update', syncExternal);
+    return () => window.removeEventListener('btcgo_external_update', syncExternal);
+  }, []);
+
+  // Auto-resolve KASH 62-char bc1p address
+  useEffect(() => {
+    const addr = sendRecipientAddr.trim();
+    if (!addr.startsWith('bc1p') || addr.length !== 62) {
+      setKashBtcRecipient(null);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      const found = await findKashUserByBtcAddress(addr);
+      if (!cancelled) setKashBtcRecipient(found);
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [sendRecipientAddr]);
 
   // Live Market Engine Tick (every 2.5 seconds, +/- 0.05% to 0.2%, bounded $55,000 - $80,000)
   useEffect(() => {
@@ -386,8 +432,22 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
     onTriggerNotification('BTCgo', `Sent -${formatBtc(btcToSend)} BTC ($${formatUsd(usdEquivalent)})`);
     addLog(`BTCgo: Sent ${formatBtc(btcToSend)} BTC to ${recipient}`);
 
+    if (kashBtcRecipient && kashBtcRecipient.btcAddress === recipient) {
+      void creditKashFromExternal({
+        recipientUsername: kashBtcRecipient.username,
+        currency: 'btc',
+        amount: btcToSend,
+        usdEquivalent,
+        btcPriceAtTx: btcPrice,
+        channel: 'BTCgo',
+        senderDisplayName: userName,
+        refId: refId16,
+      });
+    }
+
     setSendRecipientAddr('');
     setSendBtcAmount('');
+    setKashBtcRecipient(null);
     setActiveModal(null);
   };
 
@@ -1330,11 +1390,16 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
                 <input
                   id="btcgo_send_recipient_input"
                   type="text"
-                  placeholder="bc1q..."
+                  placeholder="bc1q... or KASH bc1p..."
                   value={sendRecipientAddr}
                   onChange={e => setSendRecipientAddr(e.target.value)}
                   className={`w-full min-h-[46px] px-3.5 rounded-xl border text-xs font-mono focus:outline-none ${inputClass}`}
                 />
+                {kashBtcRecipient && (
+                  <p className="text-[11px] font-bold text-emerald-500">
+                    ✓ KASH Account: {kashBtcRecipient.fullName} (@{kashBtcRecipient.username})
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
