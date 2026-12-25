@@ -92,12 +92,34 @@ export function getSelectedWaIconId(): string {
 }
 
 export function setSelectedWaIconId(iconId: string): void {
+  const safeId = WA_CUSTOM_ICONS.some((i) => i.id === iconId) ? iconId : 'classic';
   try {
-    localStorage.setItem(WA_ICON_STORAGE_KEY, iconId);
+    localStorage.setItem(WA_ICON_STORAGE_KEY, safeId);
   } catch {
     // ignore
   }
   window.dispatchEvent(new Event(WA_ICONS_UPDATED_EVENT));
+}
+
+export async function saveWaCustomIconToCloud(phoneDigits: string | null | undefined, iconId: string): Promise<void> {
+  const safeId = WA_CUSTOM_ICONS.some((i) => i.id === iconId) ? iconId : 'classic';
+  setSelectedWaIconId(safeId);
+  if (!phoneDigits) return;
+  const digits = normalizePhoneDigits(phoneDigits);
+  if (!digits) return;
+  try {
+    await setDoc(
+      doc(db, 'whatsapp_users', digits),
+      { plusIconId: safeId, updatedAt: getSimulatedTime() },
+      { merge: true }
+    );
+  } catch {
+    // ignore offline
+  }
+}
+
+export function resetWaIconToClassic(): void {
+  setSelectedWaIconId('classic');
 }
 
 export function getSelectedWaBubbleId(): string {
@@ -292,6 +314,7 @@ export async function checkWaPlusLifecycle(
         {
           plusActive: false,
           isVerified: false,
+          plusIconId: 'classic',
           plusExpiresAt: next.expiresAt,
           plusGraceEndsAt: next.graceEndsAt,
           updatedAt: now,

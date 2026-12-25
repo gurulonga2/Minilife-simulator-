@@ -46,6 +46,7 @@ export interface WhatsappUser {
   readReceiptsEnabled?: boolean;
   isVerified?: boolean;
   plusActive?: boolean;
+  plusIconId?: string;
   plusActivatedAt?: number;
   plusExpiresAt?: number;
   plusGraceEndsAt?: number;

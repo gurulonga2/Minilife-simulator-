@@ -258,6 +258,11 @@ export const ProfileApp: React.FC<ProfileAppProps> = ({
               <span className="text-zinc-600">•</span>
               <span className="text-emerald-400 font-bold">{age} yrs</span>
             </div>
+            {profile.currentHotelLodging && (
+              <p className="text-[10.5px] text-[#d5c392] font-semibold mt-1 truncate">
+                {profile.currentHotelLodging}
+              </p>
+            )}
           </div>
         </div>
       </div>

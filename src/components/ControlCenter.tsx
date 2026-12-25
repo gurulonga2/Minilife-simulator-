@@ -425,7 +425,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = React.memo(({
         exit={{ y: '-100%', opacity: 0.85 }}
         transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
         {...overlayHandlers}
-        className="absolute inset-0 z-[120] bg-[#0c101a]/92 backdrop-blur-3xl px-4 pt-12 pb-5 flex flex-col justify-between text-white font-sans select-none overflow-y-auto scrollbar-none ios-gpu-layer"
+        className="absolute inset-0 z-[120] rounded-[inherit] bg-[#0c101a]/92 backdrop-blur-3xl px-4 pt-12 pb-5 flex flex-col justify-between text-white font-sans select-none overflow-y-auto overflow-x-hidden scrollbar-none ios-gpu-layer"
       >
         {/* Top One UI Header */}
         <div className="flex items-center justify-between px-1 mb-3 shrink-0">
@@ -798,7 +798,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = React.memo(({
         exit={{ y: '-100%', opacity: 0.85 }}
         transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
         {...overlayHandlers}
-        className="absolute inset-0 z-[120] bg-zinc-950/60 backdrop-blur-2xl px-4 pt-13 pb-5 flex flex-col justify-between text-white font-sans select-none overflow-y-auto scrollbar-none ios-gpu-layer"
+        className="absolute inset-0 z-[120] rounded-[inherit] bg-zinc-950/60 backdrop-blur-2xl px-4 pt-13 pb-5 flex flex-col justify-between text-white font-sans select-none overflow-y-auto overflow-x-hidden scrollbar-none ios-gpu-layer"
       >
         <div className="flex items-center justify-between px-1 mb-2 shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-medium text-white/75">
@@ -1020,7 +1020,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = React.memo(({
       exit={{ y: '-100%', opacity: 0.8 }}
       transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
       {...overlayHandlers}
-      className="absolute inset-0 z-[120] bg-gradient-to-b from-black/55 via-zinc-950/62 to-black/72 backdrop-blur-[42px] px-4 pt-12 pb-5 flex flex-col justify-between text-white font-sans select-none overflow-y-auto scrollbar-none ios-gpu-layer"
+      className="absolute inset-0 z-[120] rounded-[inherit] bg-gradient-to-b from-black/55 via-zinc-950/62 to-black/72 backdrop-blur-[42px] px-4 pt-12 pb-5 flex flex-col justify-between text-white font-sans select-none overflow-y-auto overflow-x-hidden scrollbar-none ios-gpu-layer"
     >
       {/* iOS 18 Top Bar: Carrier Pill & Circular Power/Close Controls */}
       <div className="flex items-center justify-between px-1 mb-3 shrink-0">

@@ -79,12 +79,12 @@ import { MetaBusinessSuiteApp } from './MetaBusinessSuiteApp';
 import { SettingsResetView } from './SettingsResetView';
 import { IPhoneSettingsView } from './IPhoneSettingsView';
 import { SettingsICloudView } from './SettingsICloudView';
-import { AppStoreUpdatesView } from './AppStoreUpdatesView';
 import { FilesApp } from './FilesApp';
 import { ProfileApp } from './ProfileApp';
 import { FoodoraHealthApp } from './FoodoraHealthApp';
 import { RefrigeratorApp } from './RefrigeratorApp';
 import { KashApp } from './KashApp';
+import { HavenstoneApp } from './HavenstoneApp';
 import { PhoneNumbersPanel } from './PhoneNumbersPanel';
 import { getDevicePhoneNumbers } from '../lib/lifeProfile';
 import {
@@ -98,7 +98,6 @@ import {
   ICloudAccountProfile,
   getActiveICloudAccount,
   getActiveICloudAccountId,
-  getAvailableAppStoreCatalogUpdates,
   getICloudAvatar,
   isAppleWelcomeEmail,
   reconcileDevicesWithGlobalRegistry,
@@ -583,8 +582,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [activeICloudAvatar, setActiveICloudAvatar] = useState<string | null>(null);
   const [isResetSettingsOpen, setIsResetSettingsOpen] = useState(false);
   const [isICloudSettingsOpen, setIsICloudSettingsOpen] = useState(false);
-  const [appStoreTab, setAppStoreTab] = useState<'today' | 'updates'>('today');
-  const [appStoreUpdatesCount, setAppStoreUpdatesCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -607,12 +604,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       }
       const avatar = await getICloudAvatar(acc.id);
       if (!cancelled) setActiveICloudAvatar(avatar);
-      try {
-        const ups = await getAvailableAppStoreCatalogUpdates('all');
-        if (!cancelled) setAppStoreUpdatesCount(ups.shopit.length + ups.polanco.length);
-      } catch {
-        // ignore
-      }
     };
     void syncICloud();
     const handler = () => void syncICloud();
@@ -621,7 +612,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       cancelled = true;
       window.removeEventListener(ICLOUD_UPDATED_EVENT, handler);
     };
-  }, [appId, appStoreTab]);
+  }, [appId]);
 
   // CHAT STATE
   const [selectedChat, setSelectedChat] = useState<ChatThread | null>(chats[0] || null);
@@ -4103,11 +4094,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   : systemTime.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
               </span>
               <h2 className="text-xl font-bold tracking-tight">
-                {appStoreTab === 'updates'
-                  ? 'Updates'
-                  : isAndroid
-                    ? 'Play Store'
-                    : 'Today'}
+                {isAndroid ? 'Play Store' : 'Today'}
               </h2>
             </div>
             <span className="text-xs bg-zinc-100 p-1 rounded-full text-zinc-500">
@@ -4115,105 +4102,63 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             </span>
           </div>
 
-          {/* Segmented Tabs: Today/For You vs Updates */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setAppStoreTab('today')}
-              className={`py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                appStoreTab === 'today'
-                  ? 'bg-white text-zinc-900 shadow-2xs'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              {isAndroid ? 'For You' : 'Today'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setAppStoreTab('updates')}
-              className={`py-1.5 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                appStoreTab === 'updates'
-                  ? 'bg-white text-blue-600 shadow-2xs'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              <CloudDownload className="w-3.5 h-3.5" />
-              <span>Updates</span>
-              {appStoreUpdatesCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[9px] font-extrabold leading-tight">
-                  {appStoreUpdatesCount}
-                </span>
-              )}
-            </button>
+          <div className="bg-zinc-100 px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-zinc-200">
+            <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <input 
+              id="app_store_search"
+              type="text" 
+              placeholder={isAndroid ? 'Search apps & games...' : 'Search Apps, Games, Developer kits...'}
+              value={storeSearch}
+              onChange={(e) => setStoreSearch(e.target.value)}
+              className="flex-1 bg-transparent border-none text-xs text-zinc-800 focus:outline-none"
+            />
           </div>
-
-          {appStoreTab === 'today' && (
-            <div className="bg-zinc-100 px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-zinc-200">
-              <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              <input 
-                id="app_store_search"
-                type="text" 
-                placeholder={isAndroid ? 'Search apps & games...' : 'Search Apps, Games, Developer kits...'}
-                value={storeSearch}
-                onChange={(e) => setStoreSearch(e.target.value)}
-                className="flex-1 bg-transparent border-none text-xs text-zinc-800 focus:outline-none"
-              />
-            </div>
-          )}
         </div>
 
-        {/* Store Feed or App Updates View */}
-        {appStoreTab === 'updates' ? (
-          <AppStoreUpdatesView
-            onTriggerNotification={onTriggerNotification}
-            addLog={addLog}
-            setActiveApp={setActiveApp}
-          />
-        ) : (
-          <div className="flex-Grow overflow-y-auto p-3 space-y-3.5 flex-1">
-            {filteredItems.map(item => (
-              <div 
-                id={`appstore_item_card_${item.id}`}
-                key={item.id} 
-                className="p-3.5 bg-zinc-50 rounded-2xl border border-zinc-100 shadow-2xs space-y-2.5 hover:border-blue-200 transition-all"
-              >
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-2.5">
-                    <div className={`w-10 h-10 rounded-xl ${item.iconColor} flex items-center justify-center font-bold text-xs shadow-xs`}>
-                      {item.name[0]}
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold leading-non-tight text-zinc-800">{item.name}</h4>
-                      <p className="text-[9px] text-zinc-500 mt-0.5 leading-none">{item.category}</p>
-                      <p className="text-[8px] text-amber-500 font-bold mt-1">★ {item.rating} • {item.downloads} DL</p>
-                    </div>
+        {/* Store Feed */}
+        <div className="flex-Grow overflow-y-auto p-3 space-y-3.5 flex-1">
+          {filteredItems.map(item => (
+            <div 
+              id={`appstore_item_card_${item.id}`}
+              key={item.id} 
+              className="p-3.5 bg-zinc-50 rounded-2xl border border-zinc-100 shadow-2xs space-y-2.5 hover:border-blue-200 transition-all"
+            >
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-2.5">
+                  <div className={`w-10 h-10 rounded-xl ${item.iconColor} flex items-center justify-center font-bold text-xs shadow-xs`}>
+                    {item.name[0]}
                   </div>
-                  <button 
-                    id={`appstore_install_btn_${item.id}`}
-                    onClick={() => handleToggleInstall(item)}
-                    className={`px-3 py-1.5 rounded-full text-[9px] font-bold text-center transition-all shadow-xs active:scale-95 ${
-                      item.isInstalled 
-                        ? 'bg-zinc-200 text-zinc-600 hover:bg-zinc-300' 
-                        : isAndroid
-                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          : 'bg-blue-600 text-white hover:bg-blue-700'
-                    }`}
-                  >
-                    {item.isInstalled ? 'OPEN' : isAndroid ? 'INSTALL' : 'GET'}
-                  </button>
+                  <div>
+                    <h4 className="text-xs font-bold leading-non-tight text-zinc-800">{item.name}</h4>
+                    <p className="text-[9px] text-zinc-500 mt-0.5 leading-none">{item.category}</p>
+                    <p className="text-[8px] text-amber-500 font-bold mt-1">★ {item.rating} • {item.downloads} DL</p>
+                  </div>
                 </div>
-                <p className="text-[10px] text-zinc-600 leading-normal bg-white p-2 rounded-xl border border-zinc-100">
-                  {item.description}
-                </p>
+                <button 
+                  id={`appstore_install_btn_${item.id}`}
+                  onClick={() => handleToggleInstall(item)}
+                  className={`px-3 py-1.5 rounded-full text-[9px] font-bold text-center transition-all shadow-xs active:scale-95 ${
+                    item.isInstalled 
+                      ? 'bg-zinc-200 text-zinc-600 hover:bg-zinc-300' 
+                      : isAndroid
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-blue-600 text-white hover:bg-blue-700'
+                  }`}
+                >
+                  {item.isInstalled ? 'OPEN' : isAndroid ? 'INSTALL' : 'GET'}
+                </button>
               </div>
-            ))}
-            <p className="text-center text-[9px] text-zinc-400 font-mono py-2">
-              {isAndroid
-                ? 'Verified & secured by Google Play Protect.'
-                : 'Secure installations protected by Apple Gatekeeper.'}
-            </p>
-          </div>
-        )}
+              <p className="text-[10px] text-zinc-600 leading-normal bg-white p-2 rounded-xl border border-zinc-100">
+                {item.description}
+              </p>
+            </div>
+          ))}
+          <p className="text-center text-[9px] text-zinc-400 font-mono py-2">
+            {isAndroid
+              ? 'Verified & secured by Google Play Protect.'
+              : 'Secure installations protected by Apple Gatekeeper.'}
+          </p>
+        </div>
       </div>
     );
   };
@@ -11810,6 +11755,13 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           systemTime={systemTime}
           onTriggerNotification={onTriggerNotification}
           addLog={addLog}
+        />
+      );
+    case 'havenstone':
+      return (
+        <HavenstoneApp
+          onTriggerNotification={onTriggerNotification}
+          setActiveApp={setActiveApp}
         />
       );
     default:

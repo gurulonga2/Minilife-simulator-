@@ -100,6 +100,8 @@ import {
   getWaPlusStatus,
   isWaPlusActiveLocally,
   purchaseWaPlusSubscription,
+  resetWaIconToClassic,
+  saveWaCustomIconToCloud,
   setSelectedWaBubbleId,
   setSelectedWaIconId,
   setWaPlusActiveLocally,
@@ -588,11 +590,26 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       if (u) {
         setMe(u);
         setEditName(u.name);
-        // If remote says expired while no local meta exists, sync it
+        // Sync Plus state & custom icon from cloud so kept devices follow the account's icon
         const meta = getWaPlusMeta(u.phoneDigits);
-        if (!meta && (u.plusActive || u.isVerified)) {
+        const now = getSimulatedTime();
+        const remoteActive = Boolean(
+          u.plusActive && (!u.plusGraceEndsAt || now < u.plusGraceEndsAt)
+        );
+        if (remoteActive) {
           setWaPlusActiveLocally(u.phoneDigits, true);
-          setPlusState('active');
+          if (!meta) setPlusState('active');
+          if (u.plusIconId && u.plusIconId !== getSelectedWaIconId()) {
+            setSelectedWaIconId(u.plusIconId);
+            setSelectedIconId(u.plusIconId);
+          }
+        } else if (!meta && !u.plusActive) {
+          setWaPlusActiveLocally(u.phoneDigits, false);
+          setPlusState('none');
+          if (getSelectedWaIconId() !== 'classic') {
+            resetWaIconToClassic();
+            setSelectedIconId('classic');
+          }
         }
         setUserCache((prev) => ({ ...prev, [u.phoneDigits]: u }));
       }
@@ -3624,7 +3641,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                       key={ic.id}
                       type="button"
                       onClick={() => {
-                        setSelectedWaIconId(ic.id);
+                        void saveWaCustomIconToCloud(activePhone, ic.id);
                         setSelectedIconId(ic.id);
                       }}
                       className={`p-1.5 rounded-xl flex flex-col items-center gap-1 cursor-pointer border transition ${
@@ -3668,6 +3685,8 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
             type="button"
             onClick={() => {
               void setWaPresence(activePhone, false);
+              resetWaIconToClassic();
+              setSelectedIconId('classic');
               setActiveWaPhone(null);
               setScreen('main');
               setTab('chats');
@@ -3811,6 +3830,8 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
               onClick={() => {
                 setShowMenu(false);
                 void setWaPresence(activePhone, false);
+                resetWaIconToClassic();
+                setSelectedIconId('classic');
                 setActiveWaPhone(null);
               }}
               className="w-full px-4 py-3 text-left text-sm text-rose-300 hover:bg-white/5 flex items-center gap-2 cursor-pointer"

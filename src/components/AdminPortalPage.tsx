@@ -17,7 +17,13 @@ import {
   Shield,
   Laptop,
   Smartphone,
+  Building2,
 } from 'lucide-react';
+import {
+  HavenstoneListing,
+  subscribeToHavenstoneListings,
+} from '../lib/havenstone';
+import { AdminHavenstoneTab } from './AdminHavenstoneTab';
 import {
   CAR_TYPES,
   CarCondition,
@@ -92,7 +98,7 @@ const DEVICE_MODEL_OPTIONS: { value: ShopitDeviceModelLabel; label: string }[] =
   { value: 'iPhone 18 Pro', label: 'iPhone 18 Pro' },
 ];
 
-type AdminTab = 'polanco' | 'shopit' | 'settings';
+type AdminTab = 'polanco' | 'shopit' | 'havenstone' | 'settings';
 
 export const AdminPortalPage: React.FC = () => {
   const [unlocked, setUnlocked] = useState<boolean>(() => isAdminSessionUnlocked());
@@ -104,6 +110,7 @@ export const AdminPortalPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>('polanco');
   const [cars, setCars] = useState<(PolancoVehicle & { images?: string[] })[]>([]);
   const [products, setProducts] = useState<ShopitProduct[]>([]);
+  const [hsListings, setHsListings] = useState<HavenstoneListing[]>([]);
 
   // Notice banner
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -161,9 +168,13 @@ export const AdminPortalPage: React.FC = () => {
     const unsubProds = subscribeToShopitProductsLive((list) => {
       setProducts(list);
     });
+    const unsubHs = subscribeToHavenstoneListings((list) => {
+      setHsListings(list);
+    });
     return () => {
       unsubCars();
       unsubProds();
+      unsubHs();
     };
   }, [unlocked]);
 
@@ -560,10 +571,11 @@ export const AdminPortalPage: React.FC = () => {
       {/* Main Content */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
         {/* Tab Bar */}
-        <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800">
           {[
             { id: 'polanco' as const, label: `Polanco Motors (${cars.length})`, icon: Car },
             { id: 'shopit' as const, label: `Shopit Store (${products.length})`, icon: ShoppingBag },
+            { id: 'havenstone' as const, label: `Havenstone (${hsListings.length})`, icon: Building2 },
             { id: 'settings' as const, label: 'Settings', icon: Settings },
           ].map((t) => {
             const Icon = t.icon;
@@ -1191,7 +1203,12 @@ export const AdminPortalPage: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 3: SETTINGS (ADMIN PASSWORD) */}
+        {/* TAB 3: HAVENSTONE HOUSES / HOTELS */}
+        {activeTab === 'havenstone' && (
+          <AdminHavenstoneTab listings={hsListings} onNotice={setNotice} />
+        )}
+
+        {/* TAB 4: SETTINGS (ADMIN PASSWORD) */}
         {activeTab === 'settings' && (
           <div className="max-w-lg rounded-3xl bg-slate-900 border border-slate-800 p-6 space-y-5">
             <div>

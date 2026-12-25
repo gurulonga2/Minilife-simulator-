@@ -61,10 +61,13 @@ export interface LifeProfileData {
   activeTreatment: ActiveTreatment | null;
   createdAt: number;
   updatedAt: number;
-  // Assigned device phone numbers (max 2: primary Nigerian is undeletable, secondary is deletable)
+  // Assigned device phone numbers (max 2 per device: primary Nigerian is permanent across all devices, secondary is registered per device)
   primaryPhoneNumber?: string;
   secondaryPhoneNumber?: string | null;
   secondaryCountryName?: string | null;
+  secondaryPhonesByDevice?: Record<string, { number: string; countryName: string | null }>;
+  // Active Havenstone hotel lodging status
+  currentHotelLodging?: string | null;
   // Compact synced state stored inside the Firebase doc under this Gmail/iCloud
   fridgeItems: FoodoraFridgeItem[];
   medicineItems: FoodoraMedicineItem[];
@@ -72,10 +75,17 @@ export interface LifeProfileData {
     monipayBalance: number;
     monipayAccountNumber: string;
     monipayTransactions: any[];
+    monipayLoans?: any[];
+    monipaySavings?: number;
     polynationalWallets: { usd: number; eur: number; gbp: number; ngn: number };
+    polynationalTransactions?: any[];
     btcgoBtcBalance: number;
+    btcgoTransactions?: any[];
     gobetBalance: number;
+    gobetTransactions?: any[];
     cardcosmicNairaBalance: number;
+    everythingfbWalletNgn?: number;
+    metaSuiteAdBalance?: number;
   };
 }
 
@@ -249,10 +259,17 @@ export function collectCurrentWalletSnapshot(): NonNullable<LifeProfileData['wal
   let monipayBalance = 0;
   let monipayAccountNumber = localStorage.getItem('monipay_account_number') || '';
   let monipayTransactions: any[] = [];
+  let monipayLoans: any[] = [];
+  let monipaySavings = 0;
   let polynationalWallets = { usd: 0, eur: 0, gbp: 0, ngn: 0 };
+  let polynationalTransactions: any[] = [];
   let btcgoBtcBalance = 0;
+  let btcgoTransactions: any[] = [];
   let gobetBalance = 0;
+  let gobetTransactions: any[] = [];
   let cardcosmicNairaBalance = 0;
+  let everythingfbWalletNgn = 0;
+  let metaSuiteAdBalance = 0;
 
   try {
     const raw = localStorage.getItem('monipay_balance');
@@ -262,6 +279,14 @@ export function collectCurrentWalletSnapshot(): NonNullable<LifeProfileData['wal
     const rawTx = localStorage.getItem('monipay_transactions');
     const parsed = rawTx ? JSON.parse(rawTx) : [];
     monipayTransactions = Array.isArray(parsed) ? parsed.slice(0, 60) : [];
+  } catch {}
+  try {
+    const rawLoans = localStorage.getItem('monipay_loans_v1');
+    const parsed = rawLoans ? JSON.parse(rawLoans) : [];
+    monipayLoans = Array.isArray(parsed) ? parsed.slice(0, 20) : [];
+  } catch {}
+  try {
+    monipaySavings = Number(localStorage.getItem('monipay_savings_balance')) || 0;
   } catch {}
   try {
     const rawPoly = localStorage.getItem('polynational_wallets');
@@ -276,23 +301,51 @@ export function collectCurrentWalletSnapshot(): NonNullable<LifeProfileData['wal
     }
   } catch {}
   try {
+    const rawPTx = localStorage.getItem('polynational_transactions');
+    const parsed = rawPTx ? JSON.parse(rawPTx) : [];
+    polynationalTransactions = Array.isArray(parsed) ? parsed.slice(0, 60) : [];
+  } catch {}
+  try {
     btcgoBtcBalance = Number(localStorage.getItem('btcgo_btc_balance')) || 0;
+  } catch {}
+  try {
+    const rawBTx = localStorage.getItem('btcgo_transactions');
+    const parsed = rawBTx ? JSON.parse(rawBTx) : [];
+    btcgoTransactions = Array.isArray(parsed) ? parsed.slice(0, 60) : [];
   } catch {}
   try {
     gobetBalance = Number(localStorage.getItem('gobet_balance')) || 0;
   } catch {}
   try {
+    const rawGTx = localStorage.getItem('gobet_transactions');
+    const parsed = rawGTx ? JSON.parse(rawGTx) : [];
+    gobetTransactions = Array.isArray(parsed) ? parsed.slice(0, 40) : [];
+  } catch {}
+  try {
     cardcosmicNairaBalance = Number(localStorage.getItem('cardcosmic_naira_balance')) || 0;
+  } catch {}
+  try {
+    everythingfbWalletNgn = Number(localStorage.getItem('everythingfb_wallet_ngn_v1')) || 0;
+  } catch {}
+  try {
+    metaSuiteAdBalance = Number(localStorage.getItem('meta_suite_ad_balance_v1')) || 0;
   } catch {}
 
   return {
     monipayBalance,
     monipayAccountNumber,
     monipayTransactions,
+    monipayLoans,
+    monipaySavings,
     polynationalWallets,
+    polynationalTransactions,
     btcgoBtcBalance,
+    btcgoTransactions,
     gobetBalance,
+    gobetTransactions,
     cardcosmicNairaBalance,
+    everythingfbWalletNgn,
+    metaSuiteAdBalance,
   };
 }
 
@@ -309,6 +362,8 @@ export function zeroAllBalancesForNewAccount(): void {
     localStorage.setItem('monipay_balance', '0');
     localStorage.setItem('monipay_account_number', newAcct);
     localStorage.setItem('monipay_transactions', JSON.stringify([]));
+    localStorage.setItem('monipay_loans_v1', JSON.stringify([]));
+    localStorage.setItem('monipay_savings_balance', '0');
     localStorage.setItem('polynational_wallets', JSON.stringify({ usd: 0, eur: 0, gbp: 0, ngn: 0 }));
     localStorage.setItem('polynationalBalance', '0');
     localStorage.setItem('polynational_transactions', JSON.stringify([]));
@@ -327,6 +382,23 @@ export function zeroAllBalancesForNewAccount(): void {
   } catch {
     // ignore
   }
+  window.dispatchEvent(new Event('monipay_external_update'));
+  window.dispatchEvent(new Event('polynational_external_update'));
+  window.dispatchEvent(new Event('btcgo_external_update'));
+}
+
+function getActiveDeviceSlotKey(): string {
+  try {
+    const raw = localStorage.getItem('storage_inventory');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const cur = parsed.find((d: any) => d && typeof d === 'object' && d.isCurrentDevice && d.id);
+        if (cur?.id) return String(cur.id);
+      }
+    }
+  } catch {}
+  return 'default_device';
 }
 
 function applyProfileWalletSnapshot(profile: LifeProfileData): void {
@@ -341,12 +413,33 @@ function applyProfileWalletSnapshot(profile: LifeProfileData): void {
       localStorage.setItem('monipay_account_number', snap.monipayAccountNumber);
     }
     localStorage.setItem('monipay_transactions', JSON.stringify(Array.isArray(snap.monipayTransactions) ? snap.monipayTransactions : []));
+    if (Array.isArray(snap.monipayLoans)) {
+      localStorage.setItem('monipay_loans_v1', JSON.stringify(snap.monipayLoans));
+    }
+    if (typeof snap.monipaySavings === 'number') {
+      localStorage.setItem('monipay_savings_balance', String(snap.monipaySavings));
+    }
     const poly = snap.polynationalWallets || { usd: 0, eur: 0, gbp: 0, ngn: 0 };
     localStorage.setItem('polynational_wallets', JSON.stringify(poly));
     localStorage.setItem('polynationalBalance', String(Number(poly.usd) || 0));
+    if (Array.isArray(snap.polynationalTransactions)) {
+      localStorage.setItem('polynational_transactions', JSON.stringify(snap.polynationalTransactions));
+    }
     localStorage.setItem('btcgo_btc_balance', String(Number(snap.btcgoBtcBalance) || 0));
+    if (Array.isArray(snap.btcgoTransactions)) {
+      localStorage.setItem('btcgo_transactions', JSON.stringify(snap.btcgoTransactions));
+    }
     localStorage.setItem('gobet_balance', String(Number(snap.gobetBalance) || 0));
+    if (Array.isArray(snap.gobetTransactions)) {
+      localStorage.setItem('gobet_transactions', JSON.stringify(snap.gobetTransactions));
+    }
     localStorage.setItem('cardcosmic_naira_balance', String(Number(snap.cardcosmicNairaBalance) || 0));
+    if (typeof snap.everythingfbWalletNgn === 'number') {
+      localStorage.setItem('everythingfb_wallet_ngn_v1', String(snap.everythingfbWalletNgn));
+    }
+    if (typeof snap.metaSuiteAdBalance === 'number') {
+      localStorage.setItem('meta_suite_ad_balance_v1', String(snap.metaSuiteAdBalance));
+    }
     writeFoodoraFridge(Array.isArray(profile.fridgeItems) ? profile.fridgeItems : []);
     writeFoodoraMedicines(Array.isArray(profile.medicineItems) ? profile.medicineItems : []);
     localStorage.removeItem(FOODORA_CART_KEY);
@@ -354,9 +447,13 @@ function applyProfileWalletSnapshot(profile: LifeProfileData): void {
   } catch {
     // ignore
   }
+  window.dispatchEvent(new Event('monipay_external_update'));
+  window.dispatchEvent(new Event('polynational_external_update'));
+  window.dispatchEvent(new Event('btcgo_external_update'));
 }
 
 function applyProfileIdentityToOs(profile: LifeProfileData): void {
+  const devKey = getActiveDeviceSlotKey();
   try {
     localStorage.setItem(LIFE_ACTIVE_EMAIL_KEY, profile.email);
     localStorage.setItem(LIFE_ACTIVE_PROFILE_KEY, JSON.stringify(profile));
@@ -367,10 +464,11 @@ function applyProfileIdentityToOs(profile: LifeProfileData): void {
     if (profile.primaryPhoneNumber) {
       localStorage.setItem('device_primary_phone_v1', profile.primaryPhoneNumber);
     }
-    if (profile.secondaryPhoneNumber) {
-      localStorage.setItem('device_secondary_phone_v1', profile.secondaryPhoneNumber);
+    const devSecondary = profile.secondaryPhonesByDevice?.[devKey]?.number || null;
+    if (devSecondary) {
+      localStorage.setItem(`device_secondary_phone_v2_${devKey}`, devSecondary);
     } else {
-      localStorage.removeItem('device_secondary_phone_v1');
+      localStorage.removeItem(`device_secondary_phone_v2_${devKey}`);
     }
     const cache = readLocalAccountsCache();
     cache[normalizeEmailKey(profile.email)] = profile;
@@ -867,26 +965,32 @@ export function getDevicePhoneNumbers(): {
       scheduleSyncProfileToFirebase(1200);
     }
   }
+  const devKey = getActiveDeviceSlotKey();
+  const byDev = active?.secondaryPhonesByDevice?.[devKey];
   const secondary =
-    active?.secondaryPhoneNumber || localStorage.getItem('device_secondary_phone_v1') || null;
-  const secondaryCountry = active?.secondaryCountryName || null;
+    byDev?.number ||
+    localStorage.getItem(`device_secondary_phone_v2_${devKey}`) ||
+    null;
+  const secondaryCountry = byDev?.countryName || null;
   const all = secondary ? [primary, secondary] : [primary];
   return { primary, secondary, secondaryCountry, all };
 }
 
 export function setSecondaryDevicePhone(number: string, countryName: string): void {
+  const devKey = getActiveDeviceSlotKey();
   try {
-    localStorage.setItem('device_secondary_phone_v1', number);
+    localStorage.setItem(`device_secondary_phone_v2_${devKey}`, number);
   } catch {
     // ignore
   }
   const active = readActiveLifeProfile();
   if (active) {
+    const prevMap = active.secondaryPhonesByDevice ? { ...active.secondaryPhonesByDevice } : {};
+    prevMap[devKey] = { number, countryName };
     const updated: LifeProfileData = {
       ...active,
       primaryPhoneNumber: active.primaryPhoneNumber || localStorage.getItem('device_primary_phone_v1') || generateNigerianPhoneNumber(),
-      secondaryPhoneNumber: number,
-      secondaryCountryName: countryName,
+      secondaryPhonesByDevice: prevMap,
       updatedAt: getSimulatedTime(),
     };
     saveActiveProfileLocally(updated);
@@ -896,17 +1000,19 @@ export function setSecondaryDevicePhone(number: string, countryName: string): vo
 }
 
 export function deleteSecondaryDevicePhone(): void {
+  const devKey = getActiveDeviceSlotKey();
   try {
-    localStorage.removeItem('device_secondary_phone_v1');
+    localStorage.removeItem(`device_secondary_phone_v2_${devKey}`);
   } catch {
     // ignore
   }
   const active = readActiveLifeProfile();
   if (active) {
+    const prevMap = active.secondaryPhonesByDevice ? { ...active.secondaryPhonesByDevice } : {};
+    delete prevMap[devKey];
     const updated: LifeProfileData = {
       ...active,
-      secondaryPhoneNumber: null,
-      secondaryCountryName: null,
+      secondaryPhonesByDevice: prevMap,
       updatedAt: getSimulatedTime(),
     };
     saveActiveProfileLocally(updated);
@@ -914,4 +1020,76 @@ export function deleteSecondaryDevicePhone(): void {
   }
   window.dispatchEvent(new Event(PHONE_NUMBERS_UPDATED_EVENT));
 }
+
+export function setProfileHotelLodging(hotelName: string | null): void {
+  const active = readActiveLifeProfile();
+  if (!active) return;
+  const updated: LifeProfileData = {
+    ...active,
+    currentHotelLodging: hotelName ? hotelName.trim() : null,
+    updatedAt: getSimulatedTime(),
+  };
+  saveActiveProfileLocally(updated);
+  scheduleSyncProfileToFirebase(800);
+}
+
+/**
+ * Watches MoniPay, Polynational, BTCgo, GoBet & wallet keys so ANY progress
+ * made by the user is automatically saved to Firestore under their email.
+ */
+let autoSyncStarted = false;
+let lastWalletDigest = '';
+export function startWalletCloudAutoSync(): () => void {
+  if (autoSyncStarted) return () => {};
+  autoSyncStarted = true;
+
+  const checkAndSync = () => {
+    const active = readActiveLifeProfile();
+    if (!active || !active.email) return;
+    const snap = collectCurrentWalletSnapshot();
+    const digest = JSON.stringify({
+      m: snap.monipayBalance,
+      mt: snap.monipayTransactions?.length || 0,
+      ml: snap.monipayLoans?.length || 0,
+      ms: snap.monipaySavings || 0,
+      p: snap.polynationalWallets,
+      pt: snap.polynationalTransactions?.length || 0,
+      b: snap.btcgoBtcBalance,
+      bt: snap.btcgoTransactions?.length || 0,
+      g: snap.gobetBalance,
+      gt: snap.gobetTransactions?.length || 0,
+      c: snap.cardcosmicNairaBalance,
+      e: snap.everythingfbWalletNgn || 0,
+      ad: snap.metaSuiteAdBalance || 0,
+    });
+    if (digest !== lastWalletDigest) {
+      const hadPrev = lastWalletDigest !== '';
+      lastWalletDigest = digest;
+      if (hadPrev) {
+        scheduleSyncProfileToFirebase(1200);
+      }
+    }
+  };
+
+  checkAndSync();
+  const interval = window.setInterval(checkAndSync, 8000);
+  const trigger = () => scheduleSyncProfileToFirebase(900);
+  window.addEventListener('monipay_external_update', trigger);
+  window.addEventListener('polynational_external_update', trigger);
+  window.addEventListener('btcgo_external_update', trigger);
+  window.addEventListener(LIFE_PROFILE_SYNC_EVENT, trigger);
+  window.addEventListener('pagehide', () => {
+    void syncActiveProfileToFirebaseNow();
+  });
+
+  return () => {
+    autoSyncStarted = false;
+    window.clearInterval(interval);
+    window.removeEventListener('monipay_external_update', trigger);
+    window.removeEventListener('polynational_external_update', trigger);
+    window.removeEventListener('btcgo_external_update', trigger);
+    window.removeEventListener(LIFE_PROFILE_SYNC_EVENT, trigger);
+  };
+}
+
 

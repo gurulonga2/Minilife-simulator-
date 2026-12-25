@@ -1318,6 +1318,13 @@ export async function executeSelectiveDeviceReset(
   if (!keptSet.has('wallpaper')) {
     await removeHeavyItem('systemWallpaper');
   }
+
+  // If WhatsApp was NOT kept, ensure its icon reverts to classic green on the new phone
+  if (!keptSet.has('whatsapp')) {
+    try {
+      localStorage.setItem('wa_plus_selected_icon_v1', 'classic');
+    } catch {}
+  }
 }
 
 export interface ActivateNewDeviceHardwareConfig {
@@ -1796,6 +1803,12 @@ export async function switchToActivatedStorageDevice(
       }
     } else if (targetAccountId) {
       localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, targetAccountId);
+    }
+    // If target device does not have WhatsApp logged in, keep classic icon
+    if (!localStorage.getItem('wa_cloud_active_phone_v1')) {
+      try {
+        localStorage.setItem('wa_plus_selected_icon_v1', 'classic');
+      } catch {}
     }
   }
 

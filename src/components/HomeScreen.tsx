@@ -17,7 +17,8 @@ import {
   getWaCustomIcon,
   isWaPlusActiveLocally,
 } from '../lib/whatsappPlus';
-import { getActiveWaPhone } from '../lib/whatsappCloud';
+import { WA_EVENT, getActiveWaPhone } from '../lib/whatsappCloud';
+import { checkHavenstoneHotelLifecycle } from '../lib/havenstone';
 
 interface HomeScreenProps {
   onAppClick: (id: string) => void;
@@ -68,6 +69,7 @@ const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?
   foodora: { name: 'Foodora Health', iconType: 'foodora' },
   refrigerator: { name: 'Refrigerator', iconType: 'refrigerator' },
   kash: { name: 'KASH', iconType: 'kash' },
+  havenstone: { name: 'Havenstone', iconType: 'havenstone' },
 };
 
 export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
@@ -119,15 +121,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
       } else {
         syncWaIcon();
       }
+      void checkHavenstoneHotelLifecycle();
     };
     runLifecycle();
     const timer = window.setInterval(runLifecycle, 30000);
     window.addEventListener(WA_ICONS_UPDATED_EVENT, syncWaIcon);
+    window.addEventListener(WA_EVENT, syncWaIcon);
     window.addEventListener('storage', syncWaIcon);
     window.addEventListener(SIMULATED_TIME_OFFSET_EVENT, runLifecycle);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener(WA_ICONS_UPDATED_EVENT, syncWaIcon);
+      window.removeEventListener(WA_EVENT, syncWaIcon);
       window.removeEventListener('storage', syncWaIcon);
       window.removeEventListener(SIMULATED_TIME_OFFSET_EVENT, runLifecycle);
     };
@@ -730,6 +735,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
             <span className="text-white font-black text-[22px] tracking-tighter leading-none">K</span>
             <span className="text-[6px] font-black tracking-[0.22em] text-amber-200 uppercase mt-0.5 leading-none">
               KASH
+            </span>
+          </div>
+        );
+      case 'havenstone':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-[#164437] via-[#113229] to-[#0a1f19] border border-[#d5c392]/40 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
+            <span className="text-white font-black text-[20px] tracking-tight leading-none">H</span>
+            <span className="text-[5.2px] font-bold tracking-[0.14em] text-[#d5c392] uppercase mt-0.5 leading-none">
+              HAVENSTONE
             </span>
           </div>
         );

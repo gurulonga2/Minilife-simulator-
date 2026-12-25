@@ -62,6 +62,7 @@ import {
   loadProfileAvatar,
   readActiveLifeProfile,
   scheduleSyncProfileToFirebase,
+  startWalletCloudAutoSync,
 } from './lib/lifeProfile';
 import {
   testFirestoreConnection,
@@ -218,6 +219,7 @@ export default function App() {
     void testFirestoreConnection();
     const unsubPolancoLive = subscribeToPolancoCarsLive();
     const unsubShopitLive = subscribeToShopitProductsLive();
+    const stopWalletSync = startWalletCloudAutoSync();
 
     let unsubKashEmails: (() => void) | null = null;
     let activeKashEmailUser = '';
@@ -238,6 +240,7 @@ export default function App() {
 
     return () => {
       stopScheduler();
+      stopWalletSync();
       unsubPolancoLive();
       unsubShopitLive();
       window.removeEventListener(KASH_PROFILE_EVENT, syncKashEmailSub);
@@ -334,14 +337,14 @@ export default function App() {
     const defaultPages = [
       ['facetime', 'calendar', 'photos', 'camera', 'mail', 'notes', 'reminders', 'clock'],
       ['appletv', 'podcasts', 'appstore', 'maps', 'wallet', 'settings', 'monipay', 'polynational', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'calculator', 'shopit', 'storage'],
-      ['lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator', 'kash']
+      ['lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator', 'kash', 'havenstone']
     ];
     const initialRaw = (loaded && Array.isArray(loaded) ? loaded : defaultPages).map(page =>
       page ? page.filter((app: string | null) => app !== 'skills' && app !== 'health') : []
     );
     
     // Ensure all mandatory apps exist somewhere across pages
-    const requiredApps = ['shopit', 'storage', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator', 'kash'];
+    const requiredApps = ['shopit', 'storage', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator', 'kash', 'havenstone'];
     
     const normalized = initialRaw.map(page => {
       const padded = [...page];
