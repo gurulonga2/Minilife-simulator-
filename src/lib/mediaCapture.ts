@@ -826,24 +826,25 @@ export interface SyntheticScreenRecorderHandle {
   cleanup: () => void;
 }
 
-const RECORDING_SCALE = 0.6; // Scales 366x820 -> 220x492 (~64% fewer pixels)
-const RECORDING_MAX_FPS = 6; // Strictly capped within 5-10 FPS to prevent UI lag
-const FRAME_INTERVAL_MS = Math.round(1000 / RECORDING_MAX_FPS); // ~167ms
-const MIN_MAIN_THREAD_IDLE_MS = 85; // Guaranteed UI responsiveness gap between captures
+const RECORDING_SCALE = 0.72; // Balanced sharpness + smooth mobile/desktop encoding
+const RECORDING_MAX_FPS = 10; // Smooth real-time feel without freezing main thread
+const FRAME_INTERVAL_MS = Math.round(1000 / RECORDING_MAX_FPS); // ~100ms
+const MIN_MAIN_THREAD_IDLE_MS = 45; // Keep UI interactive between captured frames
 
 /**
- * Mobile-compatible synthetic screen recorder using scaled-down modern-screenshot
- * throttled to 6 FPS onto canvas.captureStream() compiled into a MediaRecorder Blob.
+ * Reliable screen recorder using modern-screenshot onto canvas.captureStream()
+ * compiled into a playable WebM/MP4 MediaRecorder Blob.
  */
 export function startSyntheticScreenRecorder(
   targetEl: HTMLElement,
   onComplete: (blob: Blob, mimeType: string) => void,
   onError?: (err: unknown) => void
 ): SyntheticScreenRecorderHandle {
-  const cssWidth = targetEl.clientWidth || 366;
-  const cssHeight = targetEl.clientHeight || 820;
+  const rect = targetEl.getBoundingClientRect();
+  const cssWidth = Math.max(2, Math.round(targetEl.clientWidth || rect.width || 366));
+  const cssHeight = Math.max(2, Math.round(targetEl.clientHeight || rect.height || 820));
 
-  // Scale down & round to even pixel dimensions required by H.264/VP8/VP9 encoders
+  // Scale down & round to even pixel dimensions required by video encoders
   const width = Math.max(2, Math.floor((cssWidth * RECORDING_SCALE) / 2) * 2);
   const height = Math.max(2, Math.floor((cssHeight * RECORDING_SCALE) / 2) * 2);
 
@@ -857,8 +858,9 @@ export function startSyntheticScreenRecorder(
     throw new Error('Canvas 2D context is unavailable.');
   }
 
-  // Paint initial frame so stream has active video frames from t=0
-  ctx.fillStyle = '#000000';
+  // Paint initial background color matching the target screen so frame 0 isn't blank
+  const initialBg = window.getComputedStyle(targetEl).backgroundColor || '#09090b';
+  ctx.fillStyle = initialBg && initialBg !== 'rgba(0, 0, 0, 0)' ? initialBg : '#09090b';
   ctx.fillRect(0, 0, width, height);
 
   const captureStreamFn =
@@ -875,12 +877,13 @@ export function startSyntheticScreenRecorder(
     | (MediaStreamTrack & { requestFrame?: () => void })
     | undefined;
 
+  // Prefer VP8/VP9 WebM first: universally reliable with canvas.captureStream across Chrome/Android/Desktop
   const mimeOptions = [
-    'video/mp4;codecs=avc1.42E01E',
-    'video/mp4',
     'video/webm;codecs=vp8',
     'video/webm;codecs=vp9',
     'video/webm',
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4',
   ];
   const chosenMimeType =
     mimeOptions.find((t) => {
@@ -892,7 +895,7 @@ export function startSyntheticScreenRecorder(
     }) || '';
 
   const recorderOptions: MediaRecorderOptions = {
-    videoBitsPerSecond: 650_000,
+    videoBitsPerSecond: 1_200_000,
   };
   if (chosenMimeType) {
     recorderOptions.mimeType = chosenMimeType;
@@ -902,24 +905,40 @@ export function startSyntheticScreenRecorder(
   try {
     recorder = new MediaRecorder(stream, recorderOptions);
   } catch {
-    recorder = chosenMimeType
-      ? new MediaRecorder(stream, { mimeType: chosenMimeType })
-      : new MediaRecorder(stream);
+    try {
+      recorder = chosenMimeType
+        ? new MediaRecorder(stream, { mimeType: chosenMimeType })
+        : new MediaRecorder(stream);
+    } catch {
+      recorder = new MediaRecorder(stream);
+    }
   }
 
   const chunks: BlobPart[] = [];
-  const imageDataCache = new Map<string, string>();
   let stopped = false;
+  let cleanedUp = false;
+  let hasDrawnFrame = false;
+  let inFlight = false;
   let loopTimer: ReturnType<typeof setTimeout> | null = null;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
   const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
     stopped = true;
     if (loopTimer) {
       clearTimeout(loopTimer);
       loopTimer = null;
     }
-    imageDataCache.clear();
-    stream.getTracks().forEach((track) => track.stop());
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    try {
+      stream.getTracks().forEach((track) => track.stop());
+    } catch {
+      // ignore
+    }
     releaseCanvasMemory(canvas);
     cleanupOrphanedCaptureNodes();
   };
@@ -936,50 +955,69 @@ export function startSyntheticScreenRecorder(
   };
 
   recorder.onstop = () => {
+    const finalMime = recorder.mimeType || chosenMimeType || 'video/webm';
+    const blob =
+      chunks.length > 0 ? new Blob(chunks, { type: finalMime }) : null;
     cleanup();
-    const finalMime = chosenMimeType || recorder.mimeType || 'video/mp4';
-    if (chunks.length > 0) {
-      const blob = new Blob(chunks, { type: finalMime });
+    if (blob && blob.size > 0) {
       onComplete(blob, finalMime);
+    } else if (onError) {
+      onError(new Error('No video data was recorded.'));
     }
   };
 
-  const scheduleNextFrame = (elapsedMs: number) => {
-    if (stopped) return;
-    const delay = Math.max(MIN_MAIN_THREAD_IDLE_MS, FRAME_INTERVAL_MS - elapsedMs);
-    loopTimer = setTimeout(() => {
-      void captureNextFrame();
-    }, delay);
-  };
-
-  const captureNextFrame = async () => {
-    if (stopped) return;
-    const frameStart = performance.now();
+  const renderFrameOnce = async () => {
+    if (inFlight || stopped) return;
+    inFlight = true;
     let frameCanvas: HTMLCanvasElement | null = null;
     let framePrepared: PreparedCaptureViewport | null = null;
 
     try {
       framePrepared = prepareCaptureViewport(targetEl, false);
-      frameCanvas = await domToCanvas(
-        targetEl,
-        buildModernScreenshotOptions(
-          cssWidth,
-          cssHeight,
-          RECORDING_SCALE,
-          false,
-          false,
-          framePrepared.records
-        )
-      );
+      try {
+        frameCanvas = await withCaptureTimeout(
+          domToCanvas(
+            targetEl,
+            buildModernScreenshotOptions(
+              cssWidth,
+              cssHeight,
+              RECORDING_SCALE,
+              false,
+              true,
+              framePrepared.records,
+              false
+            )
+          ),
+          2200
+        );
+      } catch {
+        // Retry stripping cross-origin external images if CORS tainted or timed out
+        frameCanvas = await withCaptureTimeout(
+          domToCanvas(
+            targetEl,
+            buildModernScreenshotOptions(
+              cssWidth,
+              cssHeight,
+              RECORDING_SCALE,
+              true,
+              true,
+              framePrepared.records,
+              false
+            )
+          ),
+          2200
+        );
+      }
 
-      if (!stopped && frameCanvas) {
+      if (!stopped && frameCanvas && frameCanvas.width > 0 && frameCanvas.height > 0) {
         ctx.drawImage(frameCanvas, 0, 0, width, height);
+        hasDrawnFrame = true;
         if (videoTrack && typeof videoTrack.requestFrame === 'function') {
           videoTrack.requestFrame();
         }
       }
     } catch {
-      // Keep recording alive gracefully if a single frame glitches
+      // Keep recording alive if one frame fails
     } finally {
       if (framePrepared) {
         framePrepared.cleanup();
@@ -987,16 +1025,48 @@ export function startSyntheticScreenRecorder(
       }
       releaseCanvasMemory(frameCanvas);
       frameCanvas = null;
+      inFlight = false;
     }
-
-    scheduleNextFrame(performance.now() - frameStart);
   };
 
-  recorder.start(500);
-  // Delay initial capture briefly so Control Center exit animation runs smoothly first
+  const scheduleNextFrame = (elapsedMs: number) => {
+    if (stopped) return;
+    const delay = Math.max(MIN_MAIN_THREAD_IDLE_MS, FRAME_INTERVAL_MS - elapsedMs);
+    loopTimer = setTimeout(() => {
+      void loopCapture();
+    }, delay);
+  };
+
+  const loopCapture = async () => {
+    if (stopped) return;
+    const start = performance.now();
+    await renderFrameOnce();
+    scheduleNextFrame(performance.now() - start);
+  };
+
+  // Start recording immediately after painting initial frame, and push periodic frames so encoders always flush duration
+  try {
+    recorder.start(250);
+  } catch {
+    recorder.start();
+  }
+
+  // Heartbeat pushes current canvas frame so playback timeline advances smoothly even while screen is idle
+  heartbeatTimer = setInterval(() => {
+    if (stopped) return;
+    if (hasDrawnFrame && videoTrack && typeof videoTrack.requestFrame === 'function') {
+      try {
+        videoTrack.requestFrame();
+      } catch {
+        // ignore
+      }
+    }
+  }, 200);
+
+  // Grab first frame quickly right after Control Center starts closing
   loopTimer = setTimeout(() => {
-    void captureNextFrame();
-  }, 160);
+    void loopCapture();
+  }, 120);
 
   return {
     stop: () => {
@@ -1006,11 +1076,19 @@ export function startSyntheticScreenRecorder(
         clearTimeout(loopTimer);
         loopTimer = null;
       }
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
       if (recorder.state !== 'inactive') {
         try {
           if (recorder.state === 'recording' && typeof recorder.requestData === 'function') {
             recorder.requestData();
           }
+        } catch {
+          // ignore
+        }
+        try {
           recorder.stop();
         } catch {
           cleanup();

@@ -79,6 +79,12 @@ service cloud.firestore {
         allow read, write: if true;
       }
     }
+    match /whatsapp_statuses/{statusId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
     match /{document=**} {
       allow read, write: if true;
     }

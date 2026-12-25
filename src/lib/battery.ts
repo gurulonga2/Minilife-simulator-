@@ -14,6 +14,7 @@ export interface BatteryState {
   isCharging: boolean;
   lowPowerMode: boolean;
   chargerCableColor: string;
+  showBatteryPercent: boolean;
 }
 
 export interface DeviceBatterySpec {
@@ -118,6 +119,7 @@ const BATTERY_LEVEL_KEY = 'batteryLevel';
 const IS_CHARGING_KEY = 'isCharging';
 const LOW_POWER_MODE_KEY = 'lowPowerMode';
 const CABLE_COLOR_KEY = 'chargerCableColor';
+const SHOW_BATTERY_PERCENT_KEY = 'showBatteryPercent';
 
 export const DEFAULT_CABLE_COLOR = '#F4F4F5';
 export const DRAIN_INTERVAL_MS = DEVICE_BATTERY_SPECS.iPhone17Pro.normalDrainMs;
@@ -170,11 +172,19 @@ export function readBatteryState(): BatteryState {
     localStorage.setItem(CABLE_COLOR_KEY, DEFAULT_CABLE_COLOR);
   }
 
+  const rawShowPct = localStorage.getItem(SHOW_BATTERY_PERCENT_KEY);
+  const activeModel = readDeviceModel();
+  const isAndroidModel = activeModel === 'android' || activeModel === 'samsungZFold8';
+  // Default for iOS devices is NOT showing battery percentage; Android shows it by default
+  const showBatteryPercent =
+    rawShowPct !== null ? rawShowPct === 'true' : isAndroidModel;
+
   return {
     batteryLevel,
     isCharging,
     lowPowerMode,
     chargerCableColor,
+    showBatteryPercent,
   };
 }
 
@@ -288,6 +298,18 @@ export function setChargerCableColor(color: string): BatteryState {
   return next;
 }
 
+export function setShowBatteryPercent(showBatteryPercent: boolean): BatteryState {
+  const current = readBatteryState();
+  try {
+    localStorage.setItem(SHOW_BATTERY_PERCENT_KEY, String(showBatteryPercent));
+  } catch {
+    // ignore
+  }
+  const next: BatteryState = { ...current, showBatteryPercent };
+  broadcastBatteryState(next);
+  return next;
+}
+
 export function useBatteryState() {
   const [battery, setBattery] = useState<BatteryState>(readBatteryState);
 
@@ -314,6 +336,7 @@ export function useBatteryState() {
     setChargingState,
     setLowPowerMode,
     setChargerCableColor,
+    setShowBatteryPercent,
   };
 }
 

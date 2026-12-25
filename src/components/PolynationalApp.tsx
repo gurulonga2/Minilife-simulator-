@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Eye, EyeOff, ArrowUpRight, ArrowDownLeft, Settings, Plus, Check, ChevronRight, 
   CreditCard, Wallet, Send, User, Copy, Moon, Sun, ArrowLeft, RefreshCw, X, HelpCircle,
-  Globe, ShieldCheck, Download, Layers, CheckCircle, AlertCircle
+  Globe, ShieldCheck, Download, Layers, CheckCircle, AlertCircle, Bitcoin
 } from 'lucide-react';
 import {
   createShopitProductInIDB,
@@ -18,6 +18,8 @@ import {
   creditKashFromExternal,
   type KashUserProfile,
 } from '../lib/kash';
+import { BuyBtcModal } from './BuyBtcModal';
+import { creditBtcgoFromPurchase, type FiatPayCurrency } from '../lib/buyBtc';
 
 interface PolynationalAppProps {
   systemTime: Date;
@@ -189,17 +191,14 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
   const [addMoneyOpen, setAddMoneyOpen] = useState<boolean>(false);
   const [addWallet, setAddWallet] = useState<'usd' | 'eur' | 'gbp' | 'ngn'>('usd');
   const [addAmount, setAddAmount] = useState<string>('');
-  const [addSource, setAddSource] = useState<'debit_card' | 'ferizon' | 'sender'>('debit_card');
+  const [addSource, setAddSource] = useState<'debit_card' | 'ferizon'>('debit_card');
   const [addFerizonAccount, setAddFerizonAccount] = useState<string>('');
   const [addCardName, setAddCardName] = useState<string>('');
   const [addCardNum, setAddCardNum] = useState<string>('');
-  const [addSenderName, setAddSenderName] = useState<string>('');
-  const [addSenderBank, setAddSenderBank] = useState<string>('');
-  const [addSenderRef, setAddSenderRef] = useState<string>('');
-  const [addSenderTxType, setAddSenderTxType] = useState<string>(SENDER_TRANSACTION_TYPES[0]);
   const [addWireBank, setAddWireBank] = useState<string>('');
   const [addWireSender, setAddWireSender] = useState<string>('');
   const [addMoneyError, setAddMoneyError] = useState<string>('');
+  const [buyBtcOpen, setBuyBtcOpen] = useState<boolean>(false);
 
   // Form Send Globally details (International Wire)
   const [wireFrom, setWireFrom] = useState<'usd' | 'eur' | 'gbp'>('usd');
@@ -435,139 +434,6 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
     const amt = parseFloat(addAmount);
     if (isNaN(amt) || amt <= 0) {
       setAddMoneyError('Please enter a valid deposit amount greater than zero.');
-      return;
-    }
-
-    if (addSource === 'sender') {
-      const sName = addSenderName.trim();
-      const sBank = addSenderBank.trim();
-      const sRef = addSenderRef.trim();
-      const sType = addSenderTxType || SENDER_TRANSACTION_TYPES[0];
-
-      if (!sName) {
-        setAddMoneyError('Please enter the Sender Name.');
-        return;
-      }
-      if (!sBank) {
-        setAddMoneyError('Please enter the Sender Bank.');
-        return;
-      }
-      if (!sRef) {
-        setAddMoneyError('Please enter the Sender account / reference.');
-        return;
-      }
-
-      const targetWalletKey = addWallet;
-      const targetCurrencyUpper = targetWalletKey.toUpperCase() as 'USD' | 'EUR' | 'GBP' | 'NGN';
-      const targetSymbol = walletConfigs[targetWalletKey].symbol;
-      const recipientFullName = profile.name || 'Edward Azubuike';
-
-      // Close panel cleanly and start an invisible 5-second countdown timer
-      setAddSenderName('');
-      setAddSenderBank('');
-      setAddSenderRef('');
-      setAddAmount('');
-      setAddMoneyOpen(false);
-
-      window.setTimeout(() => {
-        const nowDate = new Date();
-        const txTime =
-          nowDate.toLocaleDateString([], { month: 'short', day: 'numeric' }) +
-          ', ' +
-          nowDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const refId = `PLN-SND-${Math.floor(10000000 + Math.random() * 90000000)}`;
-        const createdAt = Date.now();
-        const txId = `pn_sender_${createdAt}`;
-
-        // Update wallets directly + persist so it works even if user navigated away during the 5s invisible timer
-        try {
-          const savedW = localStorage.getItem('polynational_wallets');
-          const currentW = savedW
-            ? JSON.parse(savedW)
-            : { usd: 5000, eur: 4200, gbp: 3500, ngn: 1500000 };
-          const updatedW = {
-            ...currentW,
-            [targetWalletKey]: parseFloat(((Number(currentW[targetWalletKey]) || 0) + amt).toFixed(2)),
-          };
-          localStorage.setItem('polynational_wallets', JSON.stringify(updatedW));
-          localStorage.setItem('polynationalBalance', String(updatedW.usd));
-          setWallets(updatedW);
-        } catch {
-          setWallets((prev) => ({
-            ...prev,
-            [targetWalletKey]: parseFloat((prev[targetWalletKey] + amt).toFixed(2)),
-          }));
-        }
-
-        const newTx: PNTransaction = {
-          id: txId,
-          type: 'Credit',
-          source: `${sType} from ${sName} (${sBank})`,
-          amount: amt,
-          currency: targetCurrencyUpper,
-          timestamp: txTime,
-          accountNumber: sRef,
-          createdAt,
-          senderName: sName,
-          senderBank: sBank,
-          senderIdentifier: sRef,
-          transactionType: sType,
-          refId,
-        };
-
-        try {
-          const savedTxs = localStorage.getItem('polynational_transactions');
-          const parsedTxs: PNTransaction[] = savedTxs ? JSON.parse(savedTxs) : [];
-          const nextTxs = [newTx, ...(Array.isArray(parsedTxs) ? parsedTxs : [])];
-          localStorage.setItem('polynational_transactions', JSON.stringify(nextTxs));
-          setTransactions(nextTxs);
-        } catch {
-          setTransactions((prev) => [newTx, ...prev]);
-        }
-
-        window.dispatchEvent(new Event('polynational_external_update'));
-        addLog(
-          `Polynational: Received ${targetSymbol}${amt.toLocaleString()} via ${sType} from ${sName} (${sBank}, Ref ${refId}).`
-        );
-
-        // Send Polynational Official Credit Email
-        window.dispatchEvent(
-          new CustomEvent('send_virtual_mail', {
-            detail: {
-              sender: 'Polynational Swiss Bank',
-              senderEmail: 'alerts@polynational.ch',
-              subject: `Credit Alert: ${targetSymbol}${amt.toLocaleString(undefined, { minimumFractionDigits: 2 })} Received via ${sType}`,
-              preview: `${sName} (${sBank}) sent ${targetSymbol}${amt.toLocaleString(undefined, { minimumFractionDigits: 2 })} to your ${targetCurrencyUpper} Wallet.`,
-              body: [
-                `Dear ${recipientFullName},`,
-                ``,
-                `We are pleased to confirm that an inbound transfer has cleared and been credited to your Polynational World Elite ${targetCurrencyUpper} Wallet.`,
-                ``,
-                `Transaction Receipt`,
-                `Reference ID: ${refId}`,
-                `Transaction Type: ${sType}`,
-                `Sender Name: ${sName}`,
-                `Sender Bank: ${sBank}`,
-                `Sender Account / Tag: ${sRef}`,
-                `Credited Wallet: ${targetCurrencyUpper} (${walletConfigs[targetWalletKey].name})`,
-                `Amount Credited: +${targetSymbol}${amt.toLocaleString(undefined, { minimumFractionDigits: 2 })}`,
-                `Value Timestamp: ${txTime}`,
-                `Status: Cleared & Settled`,
-                ``,
-                `Your official receipt has been permanently logged inside your Polynational System Ledgers.`,
-                ``,
-                `Warm regards,`,
-                `Polynational Swiss Clearing & Treasury Division`,
-              ].join('\n'),
-            },
-          })
-        );
-
-        onTriggerNotification(
-          'Polynational Credit Alert',
-          `+${targetSymbol}${amt.toLocaleString(undefined, { minimumFractionDigits: 2 })} received from ${sName} via ${sType}.`
-        );
-      }, 5000);
       return;
     }
 
@@ -1316,6 +1182,25 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
               </button>
             </div>
 
+            {/* Buy BTC Quick Action (International Currencies -> BTCgo) */}
+            <button
+              id="pn_action_buy_btc"
+              type="button"
+              onClick={() => setBuyBtcOpen(true)}
+              className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-amber-500/20 via-amber-400/15 to-orange-500/20 hover:brightness-110 border border-amber-400/35 flex items-center justify-between transition active:scale-[0.99] cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-full bg-amber-500/25 flex items-center justify-center text-amber-300">
+                  <Bitcoin className="w-4 h-4" />
+                </div>
+                <div className="text-left">
+                  <p className="text-[11px] font-black text-white leading-none">Buy BTC</p>
+                  <p className="text-[9px] text-amber-200/80 mt-0.5">Use USD, EUR, or GBP · Live BTCgo rate</p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-amber-300" />
+            </button>
+
             {/* DYNAMIC EXCHANGE CONVERTER DROPDOWN BOX */}
             {isConvertOpen && (
               <div className="bg-[#0E1736] border border-amber-505/20 border-amber-500/20 rounded-2xl p-4 space-y-3.5 shadow-xl animate-scaleIn" id="pn_converter_widget">
@@ -1445,64 +1330,9 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                     >
                       <option value="debit_card">Debit Card</option>
                       <option value="ferizon">Ferizon Bank</option>
-                      <option value="sender">Sender</option>
                     </select>
                   </div>
                 </div>
-
-                {/* Conditional Fields based on Source: Sender */}
-                {addSource === 'sender' && (
-                  <div className="space-y-2 border-t border-white/5 pt-2">
-                    <div>
-                      <label className="text-[8px] text-slate-400 block mb-1 uppercase font-bold">Sender Name</label>
-                      <input
-                        id="pn_add_sender_name_input"
-                        type="text"
-                        placeholder="e.g. Alexander Sterling"
-                        value={addSenderName}
-                        onChange={(e) => setAddSenderName(e.target.value)}
-                        className="w-full bg-[#121E45] border border-white/10 p-2 text-xs text-white rounded-lg focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[8px] text-slate-400 block mb-1 uppercase font-bold">Sender Bank</label>
-                      <input
-                        id="pn_add_sender_bank_input"
-                        type="text"
-                        placeholder="e.g. JPMorgan Chase / Bank of America"
-                        value={addSenderBank}
-                        onChange={(e) => setAddSenderBank(e.target.value)}
-                        className="w-full bg-[#121E45] border border-white/10 p-2 text-xs text-white rounded-lg focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[8px] text-slate-400 block mb-1 uppercase font-bold">Sender</label>
-                      <input
-                        id="pn_add_sender_ref_input"
-                        type="text"
-                        placeholder="Sender account number, email, or handle"
-                        value={addSenderRef}
-                        onChange={(e) => setAddSenderRef(e.target.value)}
-                        className="w-full bg-[#121E45] border border-white/10 p-2 text-xs text-white rounded-lg focus:outline-none font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[8px] text-slate-400 block mb-1 uppercase font-bold">Transaction Type</label>
-                      <select
-                        id="pn_add_sender_txtype_select"
-                        value={addSenderTxType}
-                        onChange={(e) => setAddSenderTxType(e.target.value)}
-                        className="w-full bg-[#121E45] border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none"
-                      >
-                        {SENDER_TRANSACTION_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
 
                 {/* Conditional Fields based on Source */}
                 {addSource === 'ferizon' && (
@@ -1555,7 +1385,7 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
 
                 <div>
                   <label className="text-[8.5px] text-slate-400 block mb-1">
-                    {addSource === 'sender' ? 'Amount' : 'Deposit Amount'}
+                    Deposit Amount
                   </label>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-slate-400 text-xs">{walletConfigs[addWallet].symbol}</span>
@@ -1575,7 +1405,7 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                   onClick={handleAddMoneySubmit}
                   className="w-full py-2 bg-gradient-to-r from-amber-600 to-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl hover:from-amber-500 hover:to-amber-305 transition active:scale-98 cursor-pointer"
                 >
-                  {addSource === 'sender' ? 'Fund' : 'Confirm Inbound Funding'}
+                  Confirm Inbound Funding
                 </button>
               </div>
             )}
@@ -2342,6 +2172,70 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
         </button>
       </div>
 
+      {/* Live Buy BTC Modal (USD/EUR/GBP -> BTCgo) */}
+      <BuyBtcModal
+        open={buyBtcOpen}
+        onClose={() => setBuyBtcOpen(false)}
+        sourceApp="Polynational"
+        balances={{
+          USD: wallets.usd,
+          EUR: wallets.eur,
+          GBP: wallets.gbp,
+        }}
+        allowedCurrencies={['USD', 'EUR', 'GBP']}
+        defaultCurrency={carouselActiveId === 'eur' ? 'EUR' : carouselActiveId === 'gbp' ? 'GBP' : 'USD'}
+        onConfirmPurchase={({ fiatCurrency, fiatAmount, usdAmount, btcAmount, btcPriceAtTx }) => {
+          const walletKey = fiatCurrency.toLowerCase() as 'usd' | 'eur' | 'gbp';
+          const nowMs = getSimulatedTime();
+          const d = new Date(nowMs);
+          const txTime =
+            d.toLocaleDateString([], { month: 'short', day: 'numeric' }) +
+            ', ' +
+            d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          setWallets((prev) => {
+            const next = {
+              ...prev,
+              [walletKey]: Math.max(0, parseFloat((prev[walletKey] - fiatAmount).toFixed(2))),
+            };
+            localStorage.setItem('polynational_wallets', JSON.stringify(next));
+            localStorage.setItem('polynationalBalance', String(next.usd));
+            return next;
+          });
+          const newTx: PNTransaction = {
+            id: `pn_btc_${nowMs}_${Math.floor(Math.random() * 999)}`,
+            type: 'Debit',
+            source: `Buy BTC (${btcAmount.toFixed(8)} BTC)`,
+            amount: fiatAmount,
+            currency: fiatCurrency as 'USD' | 'EUR' | 'GBP',
+            timestamp: txTime,
+            createdAt: nowMs,
+            refId: `PLN-BTC-${Math.floor(100000 + Math.random() * 900000)}`,
+          };
+          setTransactions((prev) => {
+            const next = [newTx, ...prev];
+            try {
+              localStorage.setItem('polynational_transactions', JSON.stringify(next));
+            } catch {
+              // ignore
+            }
+            return next;
+          });
+          addLog(`Polynational: Bought ${btcAmount.toFixed(8)} BTC using ${fiatCurrency} ${fiatAmount.toFixed(2)}. Crediting BTCgo in 3s.`);
+
+          const holder = profile.name || 'Account Holder';
+          window.setTimeout(() => {
+            creditBtcgoFromPurchase({
+              sourceApp: 'Polynational',
+              fiatCurrency: fiatCurrency as FiatPayCurrency,
+              fiatAmount,
+              usdAmount,
+              btcAmount,
+              btcPriceAtTx,
+              accountHolder: holder,
+            });
+          }, 3000);
+        }}
+      />
     </div>
   );
 };

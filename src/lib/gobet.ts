@@ -448,6 +448,45 @@ export function withdrawGobetToMoniPay(
     const nextLedger = Array.isArray(existingTxs) ? [newTx, ...existingTxs] : [newTx];
     localStorage.setItem('monipay_transactions', JSON.stringify(nextLedger));
     window.dispatchEvent(new Event('monipay_external_update'));
+
+    const tsEmail = new Date(nowMs).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const recipLabel = recipientName.trim() || 'Player';
+    window.dispatchEvent(
+      new CustomEvent('send_virtual_mail', {
+        detail: {
+          sender: 'Gobet Payouts',
+          senderEmail: 'payouts@gobet.ng',
+          subject: `Withdrawal Credited: ₦${formatGobetAmount(cleanAmt)} Sent to MoniPay`,
+          preview: `Your Gobet withdrawal of ₦${formatGobetAmount(cleanAmt)} has been credited to account ${cleanAcct}.`,
+          time: tsEmail,
+          body: [
+            `Hi ${recipLabel},`,
+            ``,
+            `Good news! Your Gobet withdrawal has been processed and credited to your MoniPay wallet.`,
+            ``,
+            `• Amount Credited: ₦${formatGobetAmount(cleanAmt)}`,
+            `• Destination Account: ${cleanAcct} (MoniPay)`,
+            `• Reference ID: ${refId}`,
+            `• Remaining Gobet Balance: ₦${formatGobetAmount(nextGobetBal)}`,
+            `• New MoniPay Balance: ₦${formatGobetAmount(nextMoniBal)}`,
+            `• Timestamp: ${timeStr}`,
+            ``,
+            `Thank you for playing on Gobet.`,
+          ].join('\n'),
+        },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('app_trigger_custom_notification', {
+        detail: {
+          title: 'Gobet Withdrawal Credited',
+          body: `₦${formatGobetAmount(cleanAmt)} has been credited to your MoniPay wallet.`,
+        },
+      })
+    );
   } catch {
     // ignore storage errors
   }

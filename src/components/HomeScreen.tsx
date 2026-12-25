@@ -10,6 +10,13 @@ import { isDarkWallpaper } from '../lib/wallpaper';
 import { getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from '../lib/time';
 import { useHardwareState } from '../lib/hardware';
 import { DEVICE_SMS_UPDATED_EVENT, getUnreadSmsCount } from '../lib/smsInbox';
+import {
+  WA_ICONS_UPDATED_EVENT,
+  getSelectedWaIconId,
+  getWaCustomIcon,
+  isWaPlusActiveLocally,
+} from '../lib/whatsappPlus';
+import { getActiveWaPhone } from '../lib/whatsappCloud';
 
 interface HomeScreenProps {
   onAppClick: (id: string) => void;
@@ -83,6 +90,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
     };
   });
   const [unreadSmsCount, setUnreadSmsCount] = useState<number>(() => getUnreadSmsCount());
+  const [waIconId, setWaIconId] = useState<string>(() => {
+    const phone = getActiveWaPhone();
+    return isWaPlusActiveLocally(phone) ? getSelectedWaIconId() : 'classic';
+  });
 
   useEffect(() => {
     const syncSms = () => setUnreadSmsCount(getUnreadSmsCount());
@@ -92,6 +103,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
     return () => {
       window.removeEventListener(DEVICE_SMS_UPDATED_EVENT, syncSms);
       window.removeEventListener('storage', syncSms);
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncWaIcon = () => {
+      const phone = getActiveWaPhone();
+      setWaIconId(isWaPlusActiveLocally(phone) ? getSelectedWaIconId() : 'classic');
+    };
+    syncWaIcon();
+    window.addEventListener(WA_ICONS_UPDATED_EVENT, syncWaIcon);
+    window.addEventListener('storage', syncWaIcon);
+    return () => {
+      window.removeEventListener(WA_ICONS_UPDATED_EVENT, syncWaIcon);
+      window.removeEventListener('storage', syncWaIcon);
     };
   }, []);
 
@@ -560,23 +585,41 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
             </div>
           </div>
         );
-      case 'whatsapp':
+      case 'whatsapp': {
+        const waSpec = getWaCustomIcon(waIconId);
         return (
-          <div className="w-13 h-13 rounded-2xl bg-gradient-to-b from-[#5FF876] to-[#1EB844] flex items-center justify-center shadow-md select-none pointer-events-none">
-            <svg viewBox="0 0 36 36" className="w-8 h-8" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <div
+            className="w-13 h-13 rounded-2xl flex items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden"
+            style={{
+              background: waSpec.bg,
+              border: waSpec.border || undefined,
+              boxShadow: waSpec.ringColor ? `inset 0 0 0 2px ${waSpec.ringColor}` : undefined,
+            }}
+          >
+            {waSpec.glow && (
+              <div className="absolute inset-0 pointer-events-none" style={{ background: waSpec.glow }} />
+            )}
+            <svg viewBox="0 0 36 36" className="w-8 h-8 relative z-10" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path
                 d="M18 4C10.268 4 4 10.02 4 17.445C4 20.14 4.828 22.65 6.245 24.75L4.55 31L11.02 29.34C13.09 30.52 15.48 31.19 18 31.19C25.732 31.19 32 25.17 32 17.745C32 10.32 25.732 4 18 4Z"
-                stroke="white"
+                stroke={waSpec.glyphColor}
                 strokeWidth="2.5"
                 strokeLinejoin="round"
               />
               <path
                 d="M14.1 12.6C13.7 12.6 13.1 12.8 12.7 13.3C12.3 13.8 11.4 14.6 11.4 16.4C11.4 18.2 12.7 19.9 12.9 20.2C13.1 20.5 15.4 24.1 19.1 25.6C21.8 26.7 22.6 26.5 23.3 26.3C24 26.1 25.1 25.4 25.4 24.5C25.7 23.7 25.7 23 25.6 22.8C25.5 22.6 25.1 22.4 24.5 22.1C23.9 21.8 22.1 20.9 21.7 20.8C21.4 20.6 21.1 20.6 20.8 21C20.5 21.4 19.9 22.1 19.7 22.3C19.5 22.5 19.2 22.6 18.8 22.4C18.4 22.2 17.1 21.7 15.6 20.4C14.5 19.4 13.8 18.2 13.6 17.8C13.4 17.4 13.6 17.2 13.8 17C14 16.8 14.3 16.4 14.5 16.1C14.7 15.8 14.8 15.6 14.9 15.3C15 15 14.9 14.7 14.8 14.5C14.7 14.3 14.4 12.6 14.1 12.6Z"
-                fill="white"
+                fill={waSpec.glyphColor}
               />
             </svg>
+            {waSpec.accentDot && (
+              <span
+                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full z-10"
+                style={{ backgroundColor: waSpec.accentDot }}
+              />
+            )}
           </div>
         );
+      }
       case 'polanco':
         return (
           <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-950 to-amber-950 border border-amber-500/45 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">

@@ -1399,14 +1399,20 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
         (blob, mimeType) => {
           const fileExt = mimeType.includes('webm') ? 'webm' : 'mp4';
           const objectUrl = URL.createObjectURL(blob);
-          triggerFileDownload(objectUrl, `screenrecord.${fileExt}`);
+          triggerFileDownload(objectUrl, `screenrecord-${Date.now()}.${fileExt}`);
           setTimeout(() => {
             URL.revokeObjectURL(objectUrl);
-          }, 5000);
+          }, 15000);
+          showTemporaryMediaNotice('Screen recording saved.');
+          pushSystemNotification({
+            title: 'Screen Recording',
+            messagePreview: `Saved video (${Math.max(1, Math.round(blob.size / 1024))} KB).`,
+            timestamp: formatSimClockTime(getSimulatedTime()),
+          });
         },
         () => {
           stopScreenRecording();
-          showTemporaryMediaNotice('Screen recording stopped unexpectedly.');
+          showTemporaryMediaNotice('Could not capture screen recording video.');
         }
       );
     } catch (err) {
@@ -2060,10 +2066,10 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             }`}
             style={{
               ...getWallpaperStyle(effectiveWallpaper),
-              transition: 'background 0.5s ease-in-out',
+              transition: 'background 0.42s cubic-bezier(0.22, 1, 0.36, 1)',
               isolation: 'isolate',
-              WebkitMaskImage: '-webkit-radial-gradient(white, black)',
-              maskImage: 'radial-gradient(white, black)',
+              transform: 'translateZ(0)',
+              contain: 'layout paint',
               clipPath: isSamsungZFold8
                 ? 'inset(0 round 12px)'
                 : isIPhone18Pro
@@ -2304,74 +2310,95 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                     <div className="flex items-center" id="statusbar_battery">
                       <div className="relative flex items-center shrink-0">
                         {!isAndroid ? (
-                          <div
-                            className={`relative w-[36px] h-[15px] rounded-[4.5px] p-[1.5px] flex items-center justify-center overflow-hidden transition-all duration-300 ${
-                              battery.isCharging
-                                ? 'border-[1.4px] border-[#30D158]/95 bg-zinc-900/55'
-                                : battery.lowPowerMode
-                                  ? 'border-[1.4px] border-[#FFD60A]/90 bg-zinc-900/55'
-                                  : battery.batteryLevel <= 20
-                                    ? 'border-[1.4px] border-[#FF3B30]/95 bg-zinc-900/55'
-                                    : isLightStatusBar
-                                      ? 'border-[1.4px] border-zinc-800/75 bg-white/40'
-                                      : 'border-[1.4px] border-white/85 bg-black/35'
-                            }`}
-                          >
-                            <div className="absolute inset-[1.5px] rounded-[2.5px] overflow-hidden flex items-center">
+                          battery.isCharging && !battery.showBatteryPercent ? (
+                            /* Exact iOS Charging Battery Icon: rounded green fill over grey track + centered black lightning bolt */
+                            <div
+                              id="statusbar_battery_charging_icon"
+                              className="relative w-[32px] h-[14.5px] rounded-[4.5px] bg-[#9B9BA0]/75 overflow-hidden flex items-center justify-center transition-all duration-300"
+                            >
                               <div
                                 id="statusbar_battery_fill"
-                                className={`h-full rounded-[2px] transition-all duration-500 ${
-                                  battery.isCharging
-                                    ? 'bg-[#30D158]'
-                                    : battery.lowPowerMode
-                                      ? 'bg-[#FFD60A]'
-                                      : battery.batteryLevel <= 20
-                                        ? 'bg-[#FF3B30]'
-                                        : isLightStatusBar
-                                          ? 'bg-zinc-900'
-                                          : 'bg-white'
-                                }`}
+                                className="absolute left-0 top-0 bottom-0 bg-[#34C759] transition-all duration-500"
                                 style={{ width: `${Math.max(0, Math.min(100, battery.batteryLevel))}%` }}
                               />
-                            </div>
-                            <div className="absolute inset-0 z-10 flex items-center justify-center gap-[0.5px] pointer-events-none px-0.5">
-                              <span
-                                id="statusbar_battery_percent"
-                                className={`text-[8.5px] font-extrabold leading-none tracking-tight whitespace-nowrap tabular-nums ${
-                                  battery.batteryLevel >= 55
-                                    ? isLightStatusBar
-                                      ? 'text-white'
-                                      : 'text-zinc-950'
-                                    : isLightStatusBar
-                                      ? 'text-zinc-900'
-                                      : 'text-white'
-                                }`}
+                              <svg
+                                id="statusbar_charging_bolt"
+                                viewBox="0 0 12 16"
+                                width="8.5"
+                                height="11"
+                                className="relative z-10 text-black drop-shadow-[0_0_0.5px_rgba(255,255,255,0.25)]"
+                                fill="currentColor"
+                                aria-label="Charging"
                               >
-                                {battery.batteryLevel}%
-                              </span>
-                              {battery.isCharging && (
-                                <svg
-                                  id="statusbar_charging_bolt"
-                                  viewBox="0 0 12 16"
-                                  width="5.5"
-                                  height="7.5"
-                                  className={`w-[5.5px] h-[7.5px] shrink-0 ${
-                                    battery.batteryLevel >= 55
-                                      ? isLightStatusBar
-                                        ? 'text-white'
-                                        : 'text-zinc-950'
+                                <path d="M7.2 0.8L1.5 9.1h4.1l-0.8 6.1 5.7-8.3H6.4l0.8-6.1z" />
+                              </svg>
+                            </div>
+                          ) : (
+                            <div
+                              className={`relative w-[32px] h-[14.5px] rounded-[4.5px] flex items-center justify-center overflow-hidden transition-all duration-300 ${
+                                battery.isCharging
+                                  ? 'bg-[#9B9BA0]/70'
+                                  : battery.lowPowerMode
+                                    ? 'border-[1.4px] border-[#FFD60A]/90 bg-zinc-900/45'
+                                    : battery.batteryLevel <= 20
+                                      ? 'border-[1.4px] border-[#FF3B30]/95 bg-zinc-900/45'
                                       : isLightStatusBar
-                                        ? 'text-zinc-900'
-                                        : 'text-white'
+                                        ? 'border-[1.4px] border-zinc-800/75 bg-white/35'
+                                        : 'border-[1.4px] border-white/80 bg-black/30'
+                              }`}
+                            >
+                              <div className={`absolute ${battery.isCharging ? 'inset-0' : 'inset-[1.5px] rounded-[2.5px]'} overflow-hidden flex items-center`}>
+                                <div
+                                  id="statusbar_battery_fill"
+                                  className={`h-full ${battery.isCharging ? '' : 'rounded-[2px]'} transition-all duration-500 ${
+                                    battery.isCharging
+                                      ? 'bg-[#34C759]'
+                                      : battery.lowPowerMode
+                                        ? 'bg-[#FFD60A]'
+                                        : battery.batteryLevel <= 20
+                                          ? 'bg-[#FF3B30]'
+                                          : isLightStatusBar
+                                            ? 'bg-zinc-900'
+                                            : 'bg-white'
                                   }`}
-                                  fill="currentColor"
-                                  aria-label="Charging"
-                                >
-                                  <path d="M7.2 0.8L1.5 9.1h4.1l-0.8 6.1 5.7-8.3H6.4l0.8-6.1z" />
-                                </svg>
+                                  style={{ width: `${Math.max(0, Math.min(100, battery.batteryLevel))}%` }}
+                                />
+                              </div>
+                              {battery.showBatteryPercent && (
+                                <div className="absolute inset-0 z-10 flex items-center justify-center gap-[0.5px] pointer-events-none px-0.5">
+                                  <span
+                                    id="statusbar_battery_percent"
+                                    className={`text-[8.5px] font-extrabold leading-none tracking-tight whitespace-nowrap tabular-nums ${
+                                      battery.isCharging
+                                        ? 'text-black'
+                                        : battery.batteryLevel >= 55
+                                          ? isLightStatusBar
+                                            ? 'text-white'
+                                            : 'text-zinc-950'
+                                          : isLightStatusBar
+                                            ? 'text-zinc-900'
+                                            : 'text-white'
+                                    }`}
+                                  >
+                                    {battery.batteryLevel}
+                                  </span>
+                                  {battery.isCharging && (
+                                    <svg
+                                      id="statusbar_charging_bolt"
+                                      viewBox="0 0 12 16"
+                                      width="5.5"
+                                      height="7.5"
+                                      className="w-[5.5px] h-[7.5px] shrink-0 text-black"
+                                      fill="currentColor"
+                                      aria-label="Charging"
+                                    >
+                                      <path d="M7.2 0.8L1.5 9.1h4.1l-0.8 6.1 5.7-8.3H6.4l0.8-6.1z" />
+                                    </svg>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          </div>
+                          )
                         ) : (
                         <div
                           className={`relative w-[42px] h-[16px] rounded-full p-[1.5px] flex items-center justify-center overflow-hidden transition-all duration-300 ${
@@ -2869,17 +2896,15 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                         >
                           <Lock className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
-                        {/* Realistic sapphire-tinted TrueDepth front camera lens */}
+                        {/* Almost invisible TrueDepth front camera lens (iOS only) */}
                         <div
-                          className="w-[14px] h-[14px] rounded-full flex items-center justify-center shrink-0"
+                          className="w-[14px] h-[14px] rounded-full flex items-center justify-center shrink-0 opacity-[0.14]"
                           style={{
                             background:
-                              'radial-gradient(circle at 38% 34%, #253d73 0%, #0d162c 48%, #040508 86%)',
-                            boxShadow:
-                              'inset 0 0 0 1px rgba(255,255,255,0.09), inset 0 1px 2px rgba(96,146,255,0.32)',
+                              'radial-gradient(circle at 38% 34%, #111c36 0%, #05070e 60%, #000000 100%)',
                           }}
                         >
-                          <div className="w-[3.5px] h-[3.5px] rounded-full bg-sky-300/50 -translate-x-[1.5px] -translate-y-[1.5px]" />
+                          <div className="w-[2.5px] h-[2.5px] rounded-full bg-sky-200/20 -translate-x-[1px] -translate-y-[1px]" />
                         </div>
                       </motion.div>
                     ) : (
@@ -2911,17 +2936,15 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                               <div className="w-full h-full flex items-center justify-between pl-1.5 pr-0.5">
                                 {/* Subtle hidden Face ID IR sensor */}
                                 <div className="w-[8px] h-[8px] rounded-full bg-[#09090b] border border-white/[0.04] shrink-0" />
-                                {/* Sleek right-side TrueDepth sapphire front camera lens */}
+                                {/* Almost invisible TrueDepth front camera lens (iOS only) */}
                                 <div
-                                  className="w-[14px] h-[14px] rounded-full flex items-center justify-center shrink-0"
+                                  className="w-[14px] h-[14px] rounded-full flex items-center justify-center shrink-0 opacity-[0.14]"
                                   style={{
                                     background:
-                                      'radial-gradient(circle at 38% 34%, #253d73 0%, #0d162c 48%, #040508 86%)',
-                                    boxShadow:
-                                      'inset 0 0 0 1px rgba(255,255,255,0.09), inset 0 1px 2px rgba(96,146,255,0.34)',
+                                      'radial-gradient(circle at 38% 34%, #111c36 0%, #05070e 60%, #000000 100%)',
                                   }}
                                 >
-                                  <div className="w-[3.5px] h-[3.5px] rounded-full bg-sky-300/50 -translate-x-[1.5px] -translate-y-[1.5px]" />
+                                  <div className="w-[2.5px] h-[2.5px] rounded-full bg-sky-200/20 -translate-x-[1px] -translate-y-[1px]" />
                                 </div>
                               </div>
                             )}

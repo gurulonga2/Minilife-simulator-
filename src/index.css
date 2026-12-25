@@ -94,22 +94,31 @@
 }
 
 #iphone17_screen [class*="overflow-y-auto"],
-#iphone17_screen [class*="overflow-auto"] {
+#iphone17_screen [class*="overflow-auto"],
+[data-laptop-screen] [class*="overflow-y-auto"] {
   min-height: 0;
-  overscroll-behavior-y: auto;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
   touch-action: pan-x pan-y;
 }
 
 #iphone17_screen [class*="overflow-x-auto"] {
-  overscroll-behavior-x: auto;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
   touch-action: pan-x pan-y;
 }
 
 #iphone17_screen [class*="overflow-x-auto"][class*="overflow-y-auto"],
 #iphone17_screen [class*="overflow-auto"] {
   touch-action: pan-x pan-y;
+}
+
+/* Smooth transitions on iOS, Samsung, and systems */
+button,
+[role="switch"] {
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Scrollbar styling for a native look in lists */

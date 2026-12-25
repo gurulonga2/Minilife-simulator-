@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   limit,
@@ -8,6 +9,8 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
+  getDocs,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { getSimulatedTime } from './time';
@@ -17,6 +20,8 @@ import { pushSystemNotification } from './notifications';
 export const WA_USERS_COLLECTION = 'whatsapp_users';
 export const WA_CHATS_COLLECTION = 'whatsapp_chats';
 export const WA_MESSAGES_COLLECTION = 'whatsapp_messages';
+export const WA_STATUSES_COLLECTION = 'whatsapp_statuses';
+export const MAX_WA_STATUSES_PER_USER = 100;
 
 export const WA_ONBOARDING_DRAFT_KEY = 'wa_cloud_onboarding_draft_v1';
 export const WA_ACTIVE_PHONE_KEY = 'wa_cloud_active_phone_v1';
@@ -31,6 +36,12 @@ export interface WhatsappUser {
   about: string;
   createdAt: number;
   updatedAt: number;
+  isOnline?: boolean;
+  lastSeenAt?: number;
+  showOnlineStatus?: boolean;
+  readReceiptsEnabled?: boolean;
+  isVerified?: boolean;
+  plusActive?: boolean;
 }
 
 export interface WhatsappContact {
@@ -46,8 +57,18 @@ export interface WhatsappChat {
   lastMessageText: string;
   lastMessageSender: string;
   lastMessageAt: number;
+  lastMessageStatus?: 'sent' | 'delivered' | 'read';
   unreadBy: Record<string, number>;
   updatedAt: number;
+}
+
+export interface WhatsappStatusReplyQuote {
+  statusId: string;
+  ownerPhone: string;
+  type: 'text' | 'image';
+  text?: string;
+  mediaDataUrl?: string;
+  bgColor?: string;
 }
 
 export interface WhatsappMessage {
@@ -58,6 +79,30 @@ export interface WhatsappMessage {
   text: string;
   createdAt: number;
   status: 'sent' | 'delivered' | 'read';
+  mediaType?: 'image' | 'file';
+  mediaDataUrl?: string;
+  mediaName?: string;
+  mediaMime?: string;
+  mediaSize?: number;
+  replyToStatus?: WhatsappStatusReplyQuote;
+}
+
+export interface WhatsappStatusView {
+  phoneDigits: string;
+  viewedAt: number;
+}
+
+export interface WhatsappStatus {
+  id: string;
+  ownerPhone: string;
+  type: 'text' | 'image';
+  text?: string;
+  bgColor?: string;
+  mediaDataUrl?: string;
+  createdAt: number;
+  expiresAt: number;
+  views: WhatsappStatusView[];
+  likes: string[];
 }
 
 export type WhatsappOnboardingStep =
@@ -86,6 +131,7 @@ enum OperationType {
   UPDATE = 'update',
   GET = 'get',
   LIST = 'list',
+  DELETE = 'delete',
 }
 
 function handleWaError(err: unknown, op: OperationType, path: string) {
@@ -250,24 +296,108 @@ export async function registerOrUpdateWaUser(params: {
   const digits = normalizePhoneDigits(params.phoneDigits);
   if (!digits) return { ok: false, error: 'Invalid phone number.' };
   const now = getSimulatedTime();
-  const user: WhatsappUser = {
+  const patch: Partial<WhatsappUser> & { phoneDigits: string; displayPhone: string; name: string; avatarDataUrl: string | null; about: string; updatedAt: number } = {
     phoneDigits: digits,
     displayPhone: params.displayPhone,
     name: params.name.trim() || params.displayPhone,
     avatarDataUrl: params.avatarDataUrl || null,
     about: params.about || 'Hey there! I am using WhatsApp.',
-    createdAt: now,
     updatedAt: now,
+    isOnline: true,
+    lastSeenAt: now,
   };
   try {
-    await setDoc(doc(db, WA_USERS_COLLECTION, digits), user, { merge: true });
+    const ref = doc(db, WA_USERS_COLLECTION, digits);
+    const existing = await getDoc(ref);
+    const fullDoc: WhatsappUser = existing.exists()
+      ? ({ ...(existing.data() as WhatsappUser), ...patch } as WhatsappUser)
+      : ({
+          ...patch,
+          createdAt: now,
+          showOnlineStatus: true,
+          readReceiptsEnabled: true,
+          isVerified: false,
+          plusActive: false,
+        } as WhatsappUser);
+    await setDoc(ref, fullDoc, { merge: true });
     setActiveWaPhone(digits);
     clearWaOnboardingDraft();
-    return { ok: true, user };
+    return { ok: true, user: fullDoc };
   } catch (err) {
     handleWaError(err, OperationType.CREATE, `${WA_USERS_COLLECTION}/${digits}`);
     return { ok: false, error: 'Could not connect to WhatsApp servers. Please retry.' };
   }
+}
+
+export async function setWaPresence(phoneDigits: string, isOnline: boolean): Promise<void> {
+  const digits = normalizePhoneDigits(phoneDigits);
+  if (!digits) return;
+  try {
+    await updateDoc(doc(db, WA_USERS_COLLECTION, digits), {
+      isOnline,
+      lastSeenAt: getSimulatedTime(),
+    });
+  } catch {
+    // user doc may not exist yet
+  }
+}
+
+export async function updateWaPrivacy(
+  phoneDigits: string,
+  patch: { showOnlineStatus?: boolean; readReceiptsEnabled?: boolean }
+): Promise<void> {
+  const digits = normalizePhoneDigits(phoneDigits);
+  if (!digits) return;
+  try {
+    await setDoc(
+      doc(db, WA_USERS_COLLECTION, digits),
+      { ...patch, updatedAt: getSimulatedTime() },
+      { merge: true }
+    );
+  } catch (err) {
+    handleWaError(err, OperationType.UPDATE, `${WA_USERS_COLLECTION}/${digits}`);
+  }
+}
+
+export function formatLastSeen(lastSeenAt?: number, nowMs?: number): string {
+  if (!lastSeenAt) return '';
+  const now = nowMs ?? getSimulatedTime();
+  const seen = new Date(lastSeenAt);
+  const current = new Date(now);
+  const timeStr = seen.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const sameDay =
+    seen.getFullYear() === current.getFullYear() &&
+    seen.getMonth() === current.getMonth() &&
+    seen.getDate() === current.getDate();
+  if (sameDay) return `last seen today at ${timeStr}`;
+
+  const yest = new Date(current);
+  yest.setDate(current.getDate() - 1);
+  const isYesterday =
+    seen.getFullYear() === yest.getFullYear() &&
+    seen.getMonth() === yest.getMonth() &&
+    seen.getDate() === yest.getDate();
+  if (isYesterday) return `last seen yesterday at ${timeStr}`;
+
+  return `last seen ${seen.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${timeStr}`;
+}
+
+export function formatStatusRelativeTime(ts: number, nowMs?: number): string {
+  const now = nowMs ?? getSimulatedTime();
+  const diffMin = Math.floor((now - ts) / 60000);
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin} minute${diffMin === 1 ? '' : 's'} ago`;
+  const d = new Date(ts);
+  const c = new Date(now);
+  const timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (
+    d.getFullYear() === c.getFullYear() &&
+    d.getMonth() === c.getMonth() &&
+    d.getDate() === c.getDate()
+  ) {
+    return `Today, ${timeStr}`;
+  }
+  return `Yesterday, ${timeStr}`;
 }
 
 export function subscribeToWaUser(
@@ -314,7 +444,7 @@ export function subscribeToWaMessages(
   const q = query(
     collection(db, WA_MESSAGES_COLLECTION),
     where('chatId', '==', chatId),
-    limit(120)
+    limit(150)
   );
   return onSnapshot(
     q,
@@ -332,11 +462,17 @@ export async function sendWaMessage(params: {
   senderPhone: string;
   recipientPhone: string;
   text: string;
+  mediaType?: 'image' | 'file';
+  mediaDataUrl?: string;
+  mediaName?: string;
+  mediaMime?: string;
+  mediaSize?: number;
+  replyToStatus?: WhatsappStatusReplyQuote;
 }): Promise<{ ok: boolean; error?: string }> {
   const s = normalizePhoneDigits(params.senderPhone);
   const r = normalizePhoneDigits(params.recipientPhone);
   const cleanText = params.text.trim();
-  if (!s || !r || !cleanText) return { ok: false };
+  if (!s || !r || (!cleanText && !params.mediaDataUrl)) return { ok: false };
 
   const chatId = buildWaChatId(s, r);
   const now = getSimulatedTime();
@@ -351,6 +487,30 @@ export async function sendWaMessage(params: {
     createdAt: now,
     status: s === r ? 'read' : 'delivered',
   };
+
+  if (params.mediaType && params.mediaDataUrl) {
+    msg.mediaType = params.mediaType;
+    msg.mediaDataUrl = params.mediaDataUrl;
+    if (params.mediaName) msg.mediaName = params.mediaName;
+    if (params.mediaMime) msg.mediaMime = params.mediaMime;
+    if (typeof params.mediaSize === 'number') msg.mediaSize = params.mediaSize;
+  }
+  if (params.replyToStatus) {
+    msg.replyToStatus = params.replyToStatus;
+  }
+
+  const previewText =
+    params.mediaType === 'image'
+      ? cleanText
+        ? `Photo: ${cleanText}`
+        : 'Photo'
+      : params.mediaType === 'file'
+        ? params.mediaName
+          ? `File: ${params.mediaName}`
+          : 'Document'
+        : params.replyToStatus
+          ? `Replied to status: ${cleanText}`
+          : cleanText;
 
   try {
     await setDoc(doc(db, WA_MESSAGES_COLLECTION, msgId), msg);
@@ -367,9 +527,10 @@ export async function sendWaMessage(params: {
     const chatDoc: WhatsappChat = {
       id: chatId,
       participants: s === r ? [s] : [s, r].sort(),
-      lastMessageText: cleanText,
+      lastMessageText: previewText,
       lastMessageSender: s,
       lastMessageAt: now,
+      lastMessageStatus: s === r ? 'read' : 'delivered',
       unreadBy: nextUnread,
       updatedAt: now,
     };
@@ -377,7 +538,7 @@ export async function sendWaMessage(params: {
     return { ok: true };
   } catch (err) {
     handleWaError(err, OperationType.CREATE, `${WA_MESSAGES_COLLECTION}/${msgId}`);
-    return { ok: false, error: 'Message failed to send.' };
+    return { ok: false, error: 'Message failed to send. Attachments must stay under 600KB.' };
   }
 }
 
@@ -388,6 +549,143 @@ export async function markWaChatRead(chatId: string, myDigits: string): Promise<
     });
   } catch {
     // chat doc might not exist yet
+  }
+}
+
+export async function markWaMessagesRead(
+  chatId: string,
+  readerDigits: string,
+  allowBlueTicks: boolean
+): Promise<void> {
+  const reader = normalizePhoneDigits(readerDigits);
+  if (!chatId || !reader) return;
+  await markWaChatRead(chatId, reader);
+  if (!allowBlueTicks) return;
+
+  try {
+    const q = query(
+      collection(db, WA_MESSAGES_COLLECTION),
+      where('chatId', '==', chatId),
+      where('recipientPhone', '==', reader),
+      limit(120)
+    );
+    const snap = await getDocs(q);
+    const unread = snap.docs.filter((d) => (d.data() as WhatsappMessage).status !== 'read');
+    if (unread.length === 0) return;
+
+    const batch = writeBatch(db);
+    unread.forEach((d) => {
+      batch.update(d.ref, { status: 'read' });
+    });
+    batch.set(
+      doc(db, WA_CHATS_COLLECTION, chatId),
+      { lastMessageStatus: 'read' },
+      { merge: true }
+    );
+    await batch.commit();
+  } catch (err) {
+    handleWaError(err, OperationType.UPDATE, `${WA_MESSAGES_COLLECTION}/${chatId}`);
+  }
+}
+
+// =========================================================================
+// STATUSES (UP TO 100 PER USER!)
+// =========================================================================
+
+export function subscribeToWaStatuses(
+  onChange: (statuses: WhatsappStatus[]) => void
+): () => void {
+  const q = query(collection(db, WA_STATUSES_COLLECTION), limit(250));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const now = getSimulatedTime();
+      const list = snap.docs
+        .map((d) => d.data() as WhatsappStatus)
+        .filter((s) => !s.expiresAt || s.expiresAt > now)
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      onChange(list);
+    },
+    (err) => handleWaError(err, OperationType.LIST, WA_STATUSES_COLLECTION)
+  );
+}
+
+export async function postWaStatus(params: {
+  ownerPhone: string;
+  type: 'text' | 'image';
+  text?: string;
+  bgColor?: string;
+  mediaDataUrl?: string;
+  existingCount?: number;
+}): Promise<{ ok: boolean; error?: string; status?: WhatsappStatus }> {
+  const owner = normalizePhoneDigits(params.ownerPhone);
+  if (!owner) return { ok: false, error: 'Invalid account.' };
+  if ((params.existingCount || 0) >= MAX_WA_STATUSES_PER_USER) {
+    return { ok: false, error: `Maximum of ${MAX_WA_STATUSES_PER_USER} active statuses reached.` };
+  }
+  const now = getSimulatedTime();
+  const id = `wast_${now}_${Math.random().toString(36).slice(2, 7)}`;
+  const status: WhatsappStatus = {
+    id,
+    ownerPhone: owner,
+    type: params.type,
+    createdAt: now,
+    expiresAt: now + 24 * 60 * 60 * 1000,
+    views: [],
+    likes: [],
+  };
+  if (params.text?.trim()) status.text = params.text.trim();
+  if (params.bgColor) status.bgColor = params.bgColor;
+  if (params.mediaDataUrl) status.mediaDataUrl = params.mediaDataUrl;
+
+  try {
+    await setDoc(doc(db, WA_STATUSES_COLLECTION, id), status);
+    return { ok: true, status };
+  } catch (err) {
+    handleWaError(err, OperationType.CREATE, `${WA_STATUSES_COLLECTION}/${id}`);
+    return { ok: false, error: 'Could not upload status. Try a smaller photo.' };
+  }
+}
+
+export async function deleteWaStatus(statusId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, WA_STATUSES_COLLECTION, statusId));
+  } catch (err) {
+    handleWaError(err, OperationType.DELETE, `${WA_STATUSES_COLLECTION}/${statusId}`);
+  }
+}
+
+export async function markWaStatusViewed(
+  status: WhatsappStatus,
+  viewerDigits: string
+): Promise<void> {
+  const viewer = normalizePhoneDigits(viewerDigits);
+  if (!viewer || viewer === status.ownerPhone) return;
+  const already = (status.views || []).some((v) => v.phoneDigits === viewer);
+  if (already) return;
+  const nextViews = [...(status.views || []), { phoneDigits: viewer, viewedAt: getSimulatedTime() }];
+  try {
+    await updateDoc(doc(db, WA_STATUSES_COLLECTION, status.id), { views: nextViews });
+  } catch (err) {
+    handleWaError(err, OperationType.UPDATE, `${WA_STATUSES_COLLECTION}/${status.id}`);
+  }
+}
+
+export async function toggleWaStatusLike(
+  status: WhatsappStatus,
+  likerDigits: string
+): Promise<boolean> {
+  const liker = normalizePhoneDigits(likerDigits);
+  if (!liker || liker === status.ownerPhone) return false;
+  const likes = status.likes || [];
+  const exists = likes.includes(liker);
+  const nextLikes = exists ? likes.filter((l) => l !== liker) : [...likes, liker];
+  try {
+    await updateDoc(doc(db, WA_STATUSES_COLLECTION, status.id), { likes: nextLikes });
+    return !exists;
+  } catch (err) {
+    handleWaError(err, OperationType.UPDATE, `${WA_STATUSES_COLLECTION}/${status.id}`);
+    return exists;
   }
 }
 

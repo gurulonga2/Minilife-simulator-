@@ -10,7 +10,7 @@ import { getHeavyItem, setHeavyItem } from '../lib/db';
 import { serializeImageToPermanentDataUrl } from '../lib/permanentPhotoVault';
 import { DEFAULT_WALLPAPER, isImageWallpaper, getWallpapersForDevice, getWallpaperStyle } from '../lib/wallpaper';
 import { useConnectivityState } from '../lib/connectivity';
-import { useBatteryState, useDeviceBatterySpecs, CABLE_COLOR_PRESETS } from '../lib/battery';
+import { useBatteryState, useDeviceBatterySpecs, CABLE_COLOR_PRESETS, setShowBatteryPercent } from '../lib/battery';
 import { getOrGenerateStorageNumber, transferStorageItemInFirestore, auth } from '../lib/firebase';
 import {
   ShopitProduct,
@@ -5439,6 +5439,40 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   <span
                     className={`block w-6 h-6 rounded-full bg-white shadow transition-transform ${
                       battery.lowPowerMode ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* Battery Percentage Toggle Card */}
+            <div className="bg-white rounded-2xl border border-zinc-200/70 p-3.5 shadow-xs">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-left">
+                  <h4 className="text-xs font-bold text-zinc-900">Battery Percentage</h4>
+                  <p className="text-[10.5px] text-zinc-500 mt-0.5">
+                    {battery.showBatteryPercent
+                      ? 'Showing percentage inside the battery icon'
+                      : 'Hidden inside the status bar battery icon'}
+                  </p>
+                </div>
+                <button
+                  id="settings_toggle_battery_percent"
+                  type="button"
+                  role="switch"
+                  aria-checked={battery.showBatteryPercent}
+                  onClick={() => {
+                    const nextShow = !battery.showBatteryPercent;
+                    setShowBatteryPercent(nextShow);
+                    addLog(`Battery: Battery Percentage ${nextShow ? 'Shown' : 'Hidden'}`);
+                  }}
+                  className={`w-12 h-7 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                    battery.showBatteryPercent ? 'bg-[#34C759]' : 'bg-zinc-300'
+                  }`}
+                >
+                  <span
+                    className={`block w-6 h-6 rounded-full bg-white shadow transition-transform ${
+                      battery.showBatteryPercent ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
                 </button>

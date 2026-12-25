@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Eye, EyeOff, ArrowUpRight, ArrowDownLeft, Settings, Plus, Check, ChevronRight, ChevronDown,
   CreditCard, Wallet, Send, User, Copy, Moon, Sun, Phone, Share2, ClipboardCheck, ArrowLeft, RefreshCw, X, Printer, Download,
-  SlidersHorizontal, ArrowUp, ArrowDown, Search, Wifi, Megaphone, BarChart2, Landmark, ShieldAlert, Lock
+  SlidersHorizontal, ArrowUp, ArrowDown, Search, Wifi, Megaphone, BarChart2, Landmark, ShieldAlert, Lock, Bitcoin
 } from 'lucide-react';
 import {
   buildStorageItemsFromCart,
@@ -49,6 +49,8 @@ import {
   isVnumbersActiveAccountNumber,
 } from '../lib/phoneNumbers';
 import { setSecondaryDevicePhone } from '../lib/lifeProfile';
+import { BuyBtcModal } from './BuyBtcModal';
+import { creditBtcgoFromPurchase } from '../lib/buyBtc';
 
 interface MoniPayAppProps {
   systemTime: Date;
@@ -403,6 +405,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
   const [customRecipientName, setCustomRecipientName] = useState<string>('');
   const [isResolvingAccount, setIsResolvingAccount] = useState<boolean>(false);
   const [isProcessingTransaction, setIsProcessingTransaction] = useState<boolean>(false);
+  const [buyBtcOpen, setBuyBtcOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (pendingPayment && pendingPayment.bankType === 'monipay') {
@@ -2173,14 +2176,14 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                 </button>
 
                 <button 
-                  id="action_receive_funds"
-                  onClick={() => setCurrentScreen('add_money')}
-                  className={`p-2.5 rounded-2xl ${styleCard} flex flex-col items-center gap-1 hover:border-[#00C37A] hover:scale-102 transition duration-150 cursor-pointer`}
+                  id="action_buy_btc"
+                  onClick={() => setBuyBtcOpen(true)}
+                  className={`p-2.5 rounded-2xl ${styleCard} flex flex-col items-center gap-1 hover:border-amber-400 hover:scale-102 transition duration-150 cursor-pointer`}
                 >
-                  <div className="w-7 h-7 rounded-full bg-emerald-500/10 flex items-center justify-center text-[#00C37A]">
-                    <ArrowDownLeft className="w-3.5 h-3.5" />
+                  <div className="w-7 h-7 rounded-full bg-amber-500/15 flex items-center justify-center text-amber-400">
+                    <Bitcoin className="w-3.5 h-3.5" />
                   </div>
-                  <span className="text-[9px] font-black whitespace-nowrap">Receive</span>
+                  <span className="text-[9px] font-black whitespace-nowrap">Buy BTC</span>
                 </button>
 
                 <button 
@@ -4184,6 +4187,65 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
           );
         })()}
       </div>
+
+      {/* Live Buy BTC Modal (NGN -> BTCgo) */}
+      <BuyBtcModal
+        open={buyBtcOpen}
+        onClose={() => setBuyBtcOpen(false)}
+        sourceApp="MoniPay"
+        balances={{ NGN: availableBalance }}
+        allowedCurrencies={['NGN']}
+        defaultCurrency="NGN"
+        onConfirmPurchase={({ fiatAmount, usdAmount, btcAmount, btcPriceAtTx }) => {
+          const nowMs = getSimulatedTime();
+          const timeStr = formatOPayDateTime(nowMs);
+          setAvailableBalance((prev) => {
+            const next = Math.max(0, Number((prev - fiatAmount).toFixed(2)));
+            localStorage.setItem('monipay_balance', String(next));
+            return next;
+          });
+          const newTx: Transaction = {
+            id: `tx_btc_buy_${nowMs}_${Math.floor(Math.random() * 999)}`,
+            type: 'outbound',
+            title: 'Buy BTC (BTCgo)',
+            subtitle: `${btcAmount.toFixed(8)} BTC • $${usdAmount.toFixed(2)}`,
+            amount: fiatAmount,
+            timestampMs: nowMs,
+            timeStr,
+            category: 'Transfers',
+            txType: 'Withdrawal',
+            refId: `MP-BTC-${Math.floor(100000 + Math.random() * 900000)}`,
+            fee: 0,
+            receiverName: 'BTCgo Wallet',
+            bankName: 'BTCgo Exchange',
+            processingStatus: 'Successful',
+          };
+          setTransactions((prev) => {
+            const next = [newTx, ...prev];
+            try {
+              localStorage.setItem('monipay_transactions', JSON.stringify(next));
+            } catch {
+              // ignore
+            }
+            return next;
+          });
+          addLog(`MoniPay: Purchased ${btcAmount.toFixed(8)} BTC for ₦${fiatAmount.toLocaleString()}. Crediting BTCgo in 3s.`);
+
+          // Invisible 3-second delay before crediting BTCgo + dual emails
+          const holder = profileName || 'Account Holder';
+          window.setTimeout(() => {
+            creditBtcgoFromPurchase({
+              sourceApp: 'MoniPay',
+              fiatCurrency: 'NGN',
+              fiatAmount,
+              usdAmount,
+              btcAmount,
+              btcPriceAtTx,
+              accountHolder: holder,
+            });
+          }, 3000);
+        }}
+      />
     </div>
   );
 };
