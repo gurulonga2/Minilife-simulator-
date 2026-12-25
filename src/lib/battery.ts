@@ -41,6 +41,22 @@ export function buildAndroidBatterySpec(mah: number = readAndroidBatteryMah()): 
 }
 
 export const DEVICE_BATTERY_SPECS: Record<DeviceModel, DeviceBatterySpec> = {
+  iPhone12Pro: {
+    capacityMah: 2815,
+    capacityLabel: '2,815 mAh',
+    normalDrainMinutes: 3,
+    saverDrainMinutes: 4,
+    normalDrainMs: 3 * 60_000,
+    saverDrainMs: 4 * 60_000,
+  },
+  iPhone13Pro: {
+    capacityMah: 3095,
+    capacityLabel: '3,095 mAh',
+    normalDrainMinutes: 3,
+    saverDrainMinutes: 4,
+    normalDrainMs: 3 * 60_000,
+    saverDrainMs: 4 * 60_000,
+  },
   iPhone16: {
     capacityMah: 3561,
     capacityLabel: '3,561 mAh',

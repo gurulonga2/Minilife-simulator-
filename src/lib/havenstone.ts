@@ -82,6 +82,7 @@ export interface HavenstoneListing {
   hotelType?: HavenstoneHotelType;
   suiteRooms?: number; // number of rooms if suite
   roomsAvailable?: number; // rooms available for booking
+  roomServiceEnabled?: boolean; // complimentary Foodora room service when true
   // Apartment & House fields
   bedrooms?: number;
   bathrooms?: number;
@@ -430,6 +431,88 @@ export async function lookupHavenstoneUserByProfileNumber(profileNumber: string)
     logHsWarn('lookup-user', `${HAVENSTONE_USERS_COLLECTION}/${digits}`, err);
     return null;
   }
+}
+
+export function subscribeToHavenstoneUserByProfileNumber(
+  profileNumber: string,
+  cb: (user: HavenstoneUser | null) => void
+): () => void {
+  const digits = (profileNumber || '').replace(/\D/g, '').trim();
+  if (digits.length !== 9) return () => {};
+  return onSnapshot(
+    doc(db, HAVENSTONE_USERS_COLLECTION, digits),
+    (snap) => {
+      if (snap.exists()) {
+        cb(snap.data() as HavenstoneUser);
+      } else {
+        cb(null);
+      }
+    },
+    (err) => logHsWarn('sub-user-profile', `${HAVENSTONE_USERS_COLLECTION}/${digits}`, err)
+  );
+}
+
+/**
+ * Checks whether a target Havenstone user can be added to a hotel, apartment, or house.
+ * Returns { ok: true } if eligible, or { ok: false, error } with the exact disclaimer message.
+ */
+export async function checkHavenstoneUserAvailability(
+  targetUser: HavenstoneUser
+): Promise<{ ok: boolean; error?: string }> {
+  // 1. Already added (lodged/staying/living) by/with another user
+  if (Array.isArray(targetUser.sharedResidences) && targetUser.sharedResidences.length > 0) {
+    return {
+      ok: false,
+      error: "User found and already lodged or staying or livin' by/with another user",
+    };
+  }
+
+  // 2. Currently lodged themselves in a hotel
+  if (targetUser.currentHotelLodging && targetUser.currentHotelLodging.trim().length > 0) {
+    return {
+      ok: false,
+      error: "User already lodged, rented or livin' in user's property",
+    };
+  }
+
+  // 3. Check active owned hotel/apartment bookings
+  try {
+    const bq = query(
+      collection(db, HAVENSTONE_BOOKINGS_COLLECTION),
+      where('ownerProfileNumber', '==', targetUser.profileNumber),
+      where('status', '==', 'active'),
+      limit(1)
+    );
+    const bSnap = await getDocs(bq);
+    if (!bSnap.empty) {
+      return {
+        ok: false,
+        error: "User already lodged, rented or livin' in user's property",
+      };
+    }
+  } catch (err) {
+    logHsWarn('check-avail-bookings', HAVENSTONE_BOOKINGS_COLLECTION, err);
+  }
+
+  // 4. Check owned houses in portfolio
+  try {
+    const pq = query(
+      collection(db, HAVENSTONE_PORTFOLIO_COLLECTION),
+      where('ownerProfileNumber', '==', targetUser.profileNumber),
+      limit(1)
+    );
+    const pSnap = await getDocs(pq);
+    if (!pSnap.empty) {
+      return {
+        ok: false,
+        error: "User already lodged, rented or livin' in user's property",
+      };
+    }
+  } catch (err) {
+    logHsWarn('check-avail-portfolio', HAVENSTONE_PORTFOLIO_COLLECTION, err);
+  }
+
+  return { ok: true };
 }
 
 export async function updateHavenstoneUserTheme(profileNumber: string, theme: HavenstoneThemeId): Promise<void> {
@@ -808,13 +891,13 @@ export async function finalizeHavenstonePayment(
       };
       await setDoc(doc(db, HAVENSTONE_BOOKINGS_COLLECTION, bookingId), booking);
 
-      // Update each added occupant's profile status -> "Staying at (owner name)'s place"
+      // Update each added occupant's profile status -> "Stayin' at (owner name)'s place"
       for (const g of session.extraGuests || []) {
         if (g.profileNumber && g.profileNumber !== user.profileNumber) {
           await addSharedResidenceToUser(g.profileNumber, {
             id: bookingId,
             type: 'apartment',
-            text: `Staying at ${user.fullName}'s place`,
+            text: `Stayin' at ${user.fullName}'s place`,
             ownerProfileNumber: user.profileNumber,
             ownerName: user.fullName,
           });

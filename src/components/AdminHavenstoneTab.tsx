@@ -33,6 +33,7 @@ export const AdminHavenstoneTab: React.FC<AdminHavenstoneTabProps> = ({
   const [hotelType, setHotelType] = useState<HavenstoneHotelType>('standard');
   const [suiteRooms, setSuiteRooms] = useState('2');
   const [roomsAvailable, setRoomsAvailable] = useState('10');
+  const [roomServiceEnabled, setRoomServiceEnabled] = useState(false);
   const [bedrooms, setBedrooms] = useState('3');
   const [bathrooms, setBathrooms] = useState('3');
   const [amenitiesMap, setAmenitiesMap] = useState<Record<string, { checked: boolean; count: number }>>({});
@@ -84,6 +85,7 @@ export const AdminHavenstoneTab: React.FC<AdminHavenstoneTabProps> = ({
     setHotelType('standard');
     setSuiteRooms('2');
     setRoomsAvailable('10');
+    setRoomServiceEnabled(false);
     setBedrooms('3');
     setBathrooms('3');
     setAmenitiesMap({});
@@ -118,6 +120,7 @@ export const AdminHavenstoneTab: React.FC<AdminHavenstoneTabProps> = ({
               hotelType,
               suiteRooms: hotelType === 'suite' ? Math.max(1, parseInt(suiteRooms, 10) || 1) : 1,
               roomsAvailable: Math.max(0, parseInt(roomsAvailable, 10) || 0),
+              roomServiceEnabled,
             }
           : {
               bedrooms: Math.max(0, parseInt(bedrooms, 10) || 0),
@@ -259,6 +262,21 @@ export const AdminHavenstoneTab: React.FC<AdminHavenstoneTabProps> = ({
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white font-mono focus:border-[#d5c392] outline-none"
                   />
                 </div>
+
+                <label className="sm:col-span-2 flex items-start gap-3 p-3 rounded-xl bg-slate-950 border border-slate-700 cursor-pointer hover:border-[#d5c392]/60 transition">
+                  <input
+                    type="checkbox"
+                    checked={roomServiceEnabled}
+                    onChange={(e) => setRoomServiceEnabled(e.target.checked)}
+                    className="mt-0.5 accent-[#d5c392] w-4 h-4 rounded shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white">Room Service Available</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Guests who book this hotel can request complimentary Foodora room service (all food &amp; pharmacy items free).
+                    </p>
+                  </div>
+                </label>
               </>
             ) : (
               <>
@@ -436,7 +454,7 @@ export const AdminHavenstoneTab: React.FC<AdminHavenstoneTabProps> = ({
                     </p>
                     <p className="text-[10px] text-slate-400 mt-0.5">
                       {item.category === 'hotel'
-                        ? `Hotel · ${item.hotelType === 'suite' ? `Suite (${item.suiteRooms || 1}rm)` : 'Standard'} · ${item.roomsAvailable ?? 0} avail`
+                        ? `Hotel · ${item.hotelType === 'suite' ? `Suite (${item.suiteRooms || 1}rm)` : 'Standard'} · ${item.roomsAvailable ?? 0} avail${item.roomServiceEnabled ? ' · Room Service' : ''}`
                         : `${item.category === 'apartment' ? 'Apartment' : 'House'} · ${item.bedrooms || 0}rm / ${item.bathrooms || 0}ba · ${item.amenities?.length || 0} amenities`}
                     </p>
                   </div>

@@ -1537,7 +1537,13 @@ export const IPhoneSettingsView: React.FC<IPhoneSettingsViewProps> = ({
                   <Cpu className="w-4 h-4 text-[#0A84FF]" /> Chip Model
                 </span>
                 <span className={`font-mono text-[11px] ${subTextCls}`}>
-                  {isIPhone18Pro ? 'Apple A19 chip' : 'Apple A19 Bionic SP'}
+                  {deviceModel === 'iPhone12Pro'
+                    ? 'Apple A14 Bionic'
+                    : deviceModel === 'iPhone13Pro'
+                      ? 'Apple A15 Bionic'
+                      : isIPhone18Pro
+                        ? 'Apple A19 chip'
+                        : 'Apple A19 Bionic SP'}
                 </span>
               </div>
 

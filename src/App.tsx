@@ -8,7 +8,7 @@ import { HomeScreen } from './components/HomeScreen';
 import { AppScreens } from './components/AppScreens';
 import { getHeavyItem, setHeavyItem, parseTimestamp, requestPersistentStorage } from './lib/db';
 import { compactMailsForStorage } from './lib/storageGuard';
-import { DEFAULT_WALLPAPER, pickNewDistinctWallpaper } from './lib/wallpaper';
+import { DEFAULT_WALLPAPER, getWallpapersForDevice, pickNewDistinctWallpaper } from './lib/wallpaper';
 import { ensureSystemNotificationsInitialized, pushSystemNotification } from './lib/notifications';
 import { ensureSimulatedTimeOffsetInitialized, addSimulatedTimeOffset, getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from './lib/time';
 import { startOsBackgroundScheduler } from './lib/scheduler';
@@ -1398,7 +1398,14 @@ export default function App() {
                         ? { ...d, hasBeenActivated: true, activatedAccountId: outgoingAccountId }
                         : d
                     );
-                  const freshWp = pickNewDistinctWallpaper(device.previousWallpaper ?? wallpaperRef.current);
+                  const devicePool =
+                    device.model === 'iPhone12Pro' || device.model === 'iPhone13Pro'
+                      ? getWallpapersForDevice(device.model).map((w) => w.value)
+                      : null;
+                  const freshWp =
+                    devicePool && devicePool.length > 0
+                      ? devicePool[0]
+                      : pickNewDistinctWallpaper(device.previousWallpaper ?? wallpaperRef.current);
                   const enrichedDevice: ActivateNewDeviceHardwareConfig = {
                     ...device,
                     presetNewWallpaper: freshWp,

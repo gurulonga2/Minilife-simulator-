@@ -81,12 +81,66 @@ const ANDROID_WALLPAPERS: DeviceWallpaperOption[] = [
   { id: 'android_cyber_blue', name: 'Cyber Wave', value: wpAndroidCyberBlue, badge: 'Android' },
 ];
 
+const IPHONE_12_PRO_WALLPAPERS: DeviceWallpaperOption[] = [
+  {
+    id: 'iphone12pro_pacific_blue',
+    name: 'Pacific Blue',
+    value: '/assets/aistudio/Screenshot_20261225-214116_1ca51dfb.png',
+    badge: '12 Pro',
+  },
+  {
+    id: 'iphone12pro_graphite',
+    name: 'Graphite',
+    value: '/assets/aistudio/Screenshot_20261225-214133_565651a7.png',
+    badge: '12 Pro',
+  },
+  {
+    id: 'iphone12pro_dark_geo',
+    name: 'Dark Geometric',
+    value: '/assets/aistudio/Screenshot_20261225-214154_b76c4a45.png',
+    badge: '12 Pro',
+  },
+];
+
+const IPHONE_13_PRO_WALLPAPERS: DeviceWallpaperOption[] = [
+  {
+    id: 'iphone13pro_blue_beams',
+    name: 'Sierra Blue',
+    value: '/assets/aistudio/Screenshot_20261225-213959_6ff60895.png',
+    badge: '13 Pro',
+  },
+  {
+    id: 'iphone13pro_purple_beams',
+    name: 'Graphite Violet',
+    value: '/assets/aistudio/Screenshot_20261225-214030_14c2f4c8.png',
+    badge: '13 Pro',
+  },
+  {
+    id: 'iphone13pro_green_beams',
+    name: 'Alpine Green',
+    value: '/assets/aistudio/Screenshot_20261225-214012_4e3a514f.png',
+    badge: '13 Pro',
+  },
+  {
+    id: 'iphone13pro_dark_geo',
+    name: 'Dark Geometric',
+    value: '/assets/aistudio/Screenshot_20261225-214154_b76c4a45.png',
+    badge: '13 Pro',
+  },
+];
+
 export function getWallpapersForDevice(deviceModel: DeviceModel): DeviceWallpaperOption[] {
   if (deviceModel === 'android') {
     return ANDROID_WALLPAPERS;
   }
   if (deviceModel === 'samsungZFold8') {
     return SAMSUNG_WALLPAPERS;
+  }
+  if (deviceModel === 'iPhone12Pro') {
+    return IPHONE_12_PRO_WALLPAPERS;
+  }
+  if (deviceModel === 'iPhone13Pro') {
+    return IPHONE_13_PRO_WALLPAPERS;
   }
   const list: DeviceWallpaperOption[] = [...ALL_IPHONE_WALLPAPERS];
   if (deviceModel === 'iPhone17Air' || deviceModel === 'iPhone17Pro' || deviceModel === 'iPhone18Pro') {

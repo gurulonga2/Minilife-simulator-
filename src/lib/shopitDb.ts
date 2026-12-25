@@ -135,6 +135,8 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
   const modelType: ShopitDeviceModelLabel =
     raw.deviceModelType === 'Android' ||
     raw.deviceModelType === 'Samsung Z Fold 8' ||
+    raw.deviceModelType === 'iPhone 12 Pro' ||
+    raw.deviceModelType === 'iPhone 13 Pro' ||
     raw.deviceModelType === 'iPhone 16 Pro' ||
     raw.deviceModelType === 'iPhone 16 Plus' ||
     raw.deviceModelType === 'iPhone 16' ||

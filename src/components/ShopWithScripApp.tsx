@@ -88,38 +88,31 @@ export const ShopWithScripApp: React.FC<ShopWithScripAppProps> = ({
     if (saved) {
       try {
         const user = JSON.parse(saved);
-        if (user && user.email && !terminated.includes(user.email.toLowerCase().trim())) {
+        if (user && user.email) {
+          const emailLower = user.email.toLowerCase().trim();
+          if (terminated.includes(emailLower)) return null;
+          // Purge legacy auto-seeded demo account unless explicitly registered
+          if (emailLower === 'j.carter88@gmail.com') {
+            try {
+              const regRaw = localStorage.getItem('shopwithscrip_registered_users');
+              const regUsers = regRaw ? JSON.parse(regRaw) : [];
+              const isExplicitlyRegistered =
+                Array.isArray(regUsers) &&
+                regUsers.some(
+                  (u: any) => typeof u?.email === 'string' && u.email.toLowerCase().trim() === emailLower
+                );
+              if (!isExplicitlyRegistered) {
+                localStorage.removeItem('shopwithscrip_active_user');
+                return null;
+              }
+            } catch {
+              localStorage.removeItem('shopwithscrip_active_user');
+              return null;
+            }
+          }
           return user;
         }
       } catch (e) {}
-    }
-    // Check if a non-terminated purchased log account exists for ShopWithScrip
-    const purchasedStr = localStorage.getItem('purchased_log_accounts');
-    if (purchasedStr) {
-      try {
-        const logs = JSON.parse(purchasedStr);
-        const scripLog = logs.find((l: any) => 
-          l.platform === 'ShopWithScrip' && !terminated.includes(l.username.toLowerCase().trim())
-        );
-        if (scripLog) {
-          return {
-            email: scripLog.username,
-            name: scripLog.username.split('@')[0],
-            balance: scripLog.balance,
-            isLightWebLog: true
-          };
-        }
-      } catch (e) {}
-    }
-
-    // Default account if not terminated
-    if (!terminated.includes('j.carter88@gmail.com')) {
-      return {
-        email: 'j.carter88@gmail.com',
-        name: 'James Carter',
-        balance: 1850.00,
-        isLightWebLog: false
-      };
     }
 
     return null;
@@ -137,28 +130,12 @@ export const ShopWithScripApp: React.FC<ShopWithScripAppProps> = ({
   const [linkedCards, setLinkedCards] = useState<ScripLinkedCard[]>(() => {
     const saved = localStorage.getItem('shopwithscrip_linked_cards');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (e) {}
     }
-    return [
-      {
-        id: 'scrip_card_1',
-        institution: 'Chase Bank',
-        cardNumber: '•••• •••• •••• 4921',
-        expiry: '09/28',
-        cvv: '382',
-        balance: 1200.00,
-        cardColor: 'from-blue-900 to-indigo-950'
-      },
-      {
-        id: 'scrip_card_2',
-        institution: 'American Express',
-        cardNumber: '•••• •••• •••• 1084',
-        expiry: '11/27',
-        cvv: '811',
-        balance: 650.00,
-        cardColor: 'from-amber-800 to-zinc-900'
-      }
-    ];
+    return [];
   });
 
   useEffect(() => {

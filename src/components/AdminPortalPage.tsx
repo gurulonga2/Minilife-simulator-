@@ -90,6 +90,8 @@ import {
 const DEVICE_MODEL_OPTIONS: { value: ShopitDeviceModelLabel; label: string }[] = [
   { value: 'Android', label: 'Android (Custom Android)' },
   { value: 'Samsung Z Fold 8', label: 'Samsung Z Fold 8' },
+  { value: 'iPhone 12 Pro', label: 'iPhone 12 Pro' },
+  { value: 'iPhone 13 Pro', label: 'iPhone 13 Pro' },
   { value: 'iPhone 16 Pro', label: 'iPhone 16 Pro' },
   { value: 'iPhone 16 Plus', label: 'iPhone 16 Plus' },
   { value: 'iPhone 16', label: 'iPhone 16' },

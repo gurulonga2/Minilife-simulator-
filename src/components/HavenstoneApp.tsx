@@ -20,6 +20,9 @@ import {
   CheckCircle2,
   Palette,
   RefreshCw,
+  UtensilsCrossed,
+  Pill,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   HAVENSTONE_ACCOUNT_NAME,
@@ -36,6 +39,7 @@ import {
   HavenstoneUser,
   addSharedResidenceToUser,
   checkHavenstoneHotelLifecycle,
+  checkHavenstoneUserAvailability,
   ensureHavenstoneUserForActiveProfile,
   finalizeHavenstonePayment,
   findMatchingHavenstoneMoniPayTx,
@@ -48,12 +52,21 @@ import {
   removeSharedResidenceFromUser,
   saveHavenstoneCheckoutSession,
   subscribeToHavenstoneListings,
+  subscribeToHavenstoneUserByProfileNumber,
   subscribeToMyHavenstoneBookings,
   subscribeToMyHavenstonePortfolio,
   terminateHavenstoneBooking,
   updateHavenstoneUserTheme,
   updatePortfolioOccupants,
 } from '../lib/havenstone';
+import {
+  FOODORA_DRUGS,
+  FOODORA_FOODS,
+  readFoodoraFridge,
+  readFoodoraMedicines,
+  writeFoodoraFridge,
+  writeFoodoraMedicines,
+} from '../lib/foodora';
 import { LIFE_PROFILE_UPDATED_EVENT } from '../lib/lifeProfile';
 import { SIMULATED_TIME_OFFSET_EVENT, getSimulatedTime } from '../lib/time';
 
@@ -116,6 +129,13 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
   const [occErr, setOccErr] = useState<string | null>(null);
   const [occBusy, setOccBusy] = useState(false);
 
+  // Room service state (complimentary Foodora order for hotels with roomServiceEnabled)
+  const [roomServiceHotel, setRoomServiceHotel] = useState<HavenstoneBooking | null>(null);
+  const [rsTab, setRsTab] = useState<'food' | 'pharmacy'>('food');
+  const [rsSearch, setRsSearch] = useState('');
+  const [rsQuantities, setRsQuantities] = useState<Record<string, number>>({});
+  const [rsOrdering, setRsOrdering] = useState(false);
+
   const showNotice = (type: 'ok' | 'err', text: string) => {
     setBanner({ type, text });
     setTimeout(() => setBanner(null), 4000);
@@ -153,14 +173,28 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
     return unsub;
   }, []);
 
-  // Subscribe to user bookings & portfolio
+  // Subscribe to user bookings, portfolio & live user doc (sharedResidences, lodging)
   useEffect(() => {
     if (!user?.profileNumber) return;
     const unsubB = subscribeToMyHavenstoneBookings(user.profileNumber, setBookings);
     const unsubP = subscribeToMyHavenstonePortfolio(user.profileNumber, setPortfolio);
+    const unsubU = subscribeToHavenstoneUserByProfileNumber(user.profileNumber, (live) => {
+      if (live) {
+        setUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                currentHotelLodging: live.currentHotelLodging ?? null,
+                sharedResidences: Array.isArray(live.sharedResidences) ? live.sharedResidences : [],
+              }
+            : live
+        );
+      }
+    });
     return () => {
       unsubB();
       unsubP();
+      unsubU();
     };
   }, [user?.profileNumber]);
 
@@ -260,24 +294,32 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
         return;
       }
       setLookupStates((prev) => ({ ...prev, [idx]: { loading: true } }));
-      void lookupHavenstoneUserByProfileNumber(digits).then((found) => {
+      void lookupHavenstoneUserByProfileNumber(digits).then(async (found) => {
         if (!found) {
           setLookupStates((prev) => ({
             ...prev,
             [idx]: { loading: false, user: null, error: 'No Havenstone user found with this 9-digit number.' },
           }));
-        } else {
-          setLookupStates((prev) => ({ ...prev, [idx]: { loading: false, user: found } }));
-          setCheckout((curr) => {
-            if (!curr) return curr;
-            const arr = [...(curr.extraGuests || [])];
-            const cleaned = arr.filter((g) => g && g.profileNumber !== found.profileNumber);
-            cleaned.push({ profileNumber: found.profileNumber, fullName: found.fullName });
-            const updated = { ...curr, extraGuests: cleaned };
-            saveHavenstoneCheckoutSession(updated);
-            return updated;
-          });
+          return;
         }
+        const avail = await checkHavenstoneUserAvailability(found);
+        if (!avail.ok) {
+          setLookupStates((prev) => ({
+            ...prev,
+            [idx]: { loading: false, user: null, error: avail.error },
+          }));
+          return;
+        }
+        setLookupStates((prev) => ({ ...prev, [idx]: { loading: false, user: found } }));
+        setCheckout((curr) => {
+          if (!curr) return curr;
+          const arr = [...(curr.extraGuests || [])];
+          const cleaned = arr.filter((g) => g && g.profileNumber !== found.profileNumber);
+          cleaned.push({ profileNumber: found.profileNumber, fullName: found.fullName });
+          const updated = { ...curr, extraGuests: cleaned };
+          saveHavenstoneCheckoutSession(updated);
+          return updated;
+        });
       });
     } else {
       setLookupStates((prev) => ({ ...prev, [idx]: { loading: false, user: null } }));
@@ -381,9 +423,21 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
     setOccFound(null);
     setOccErr(null);
     if (digits.length === 9) {
-      void lookupHavenstoneUserByProfileNumber(digits).then((found) => {
-        if (!found) setOccErr('No user found with this 9-digit Profile Number.');
-        else setOccFound(found);
+      if (digits === user?.profileNumber) {
+        setOccErr('You are already the owner of this property.');
+        return;
+      }
+      void lookupHavenstoneUserByProfileNumber(digits).then(async (found) => {
+        if (!found) {
+          setOccErr('No user found with this 9-digit Profile Number.');
+          return;
+        }
+        const avail = await checkHavenstoneUserAvailability(found);
+        if (!avail.ok) {
+          setOccErr(avail.error || 'User is already in another property.');
+          return;
+        }
+        setOccFound(found);
       });
     }
   };
@@ -438,6 +492,114 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
 
   const hotelBookings = useMemo(() => bookings.filter((b) => b.category === 'hotel'), [bookings]);
   const apartmentRentals = useMemo(() => bookings.filter((b) => b.category === 'apartment'), [bookings]);
+
+  const sharedHotels = useMemo(
+    () => (user?.sharedResidences || []).filter((r) => r.type === 'hotel'),
+    [user?.sharedResidences]
+  );
+  const sharedApartments = useMemo(
+    () => (user?.sharedResidences || []).filter((r) => r.type === 'apartment'),
+    [user?.sharedResidences]
+  );
+  const sharedHouses = useMemo(
+    () => (user?.sharedResidences || []).filter((r) => r.type === 'house'),
+    [user?.sharedResidences]
+  );
+
+  const rsTotalItems = useMemo(
+    () => (Object.values(rsQuantities) as number[]).reduce((sum, q) => sum + (q || 0), 0),
+    [rsQuantities]
+  );
+
+  const handleAdjustRsQty = (key: string, delta: number) => {
+    setRsQuantities((prev) => {
+      const nextQty = Math.max(0, Math.min(20, (prev[key] || 0) + delta));
+      const next = { ...prev };
+      if (nextQty === 0) delete next[key];
+      else next[key] = nextQty;
+      return next;
+    });
+  };
+
+  const handleSubmitRoomService = () => {
+    if (!roomServiceHotel || rsTotalItems === 0) return;
+    setRsOrdering(true);
+    const now = getSimulatedTime();
+    const fridge = [...readFoodoraFridge()];
+    const meds = [...readFoodoraMedicines()];
+    let orderedSummary: string[] = [];
+
+    for (const [key, qty] of Object.entries(rsQuantities) as Array<[string, number]>) {
+      if (!qty || qty <= 0) continue;
+      if (key.startsWith('food:')) {
+        const foodId = key.slice(5);
+        const f = FOODORA_FOODS.find((x) => x.id === foodId);
+        if (!f) continue;
+        orderedSummary.push(`${qty}× ${f.name}`);
+        const existingIdx = fridge.findIndex((i) => i.id === f.id);
+        if (existingIdx >= 0) {
+          fridge[existingIdx] = { ...fridge[existingIdx], quantity: fridge[existingIdx].quantity + qty };
+        } else {
+          fridge.push({
+            id: f.id,
+            name: f.name,
+            priceNGN: 0,
+            energy: f.energy,
+            category: f.category,
+            image: f.image,
+            quantity: qty,
+            addedAtMs: now,
+          });
+        }
+      } else if (key.startsWith('drug:')) {
+        const drugId = key.slice(5);
+        const d = FOODORA_DRUGS.find((x) => x.id === drugId);
+        if (!d) continue;
+        orderedSummary.push(`${qty}× ${d.name}`);
+        const existingIdx = meds.findIndex((i) => i.id === d.id);
+        if (existingIdx >= 0) {
+          meds[existingIdx] = { ...meds[existingIdx], quantity: meds[existingIdx].quantity + qty };
+        } else {
+          meds.push({
+            id: d.id,
+            name: d.name,
+            brand: d.brand,
+            kind: d.kind,
+            priceNGN: 0,
+            cureDurationMs: d.cureDurationMs,
+            cureLabel: d.cureLabel,
+            quantity: qty,
+            addedAtMs: now,
+          });
+        }
+      }
+    }
+
+    writeFoodoraFridge(fridge);
+    writeFoodoraMedicines(meds);
+
+    const timeStr = new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const summaryText = orderedSummary.slice(0, 6).join(', ') + (orderedSummary.length > 6 ? `, +${orderedSummary.length - 6} more` : '');
+    window.dispatchEvent(
+      new CustomEvent('send_virtual_mail', {
+        detail: {
+          sender: 'Havenstone & Hotels',
+          senderEmail: 'concierge@havenstone.ng',
+          subject: `Room Service Delivered — ${roomServiceHotel.listingName}`,
+          preview: `Complimentary Foodora order delivered (${rsTotalItems} items).`,
+          time: timeStr,
+          body: `Dear ${user?.fullName || 'Guest'},\n\nYour complimentary room service order at ${roomServiceHotel.listingName} has been delivered to your room (Fridge & Medicine Cabinet) at ₦0.00!\n\nItems:\n${orderedSummary.map((s) => `• ${s}`).join('\n')}\n\nEnjoy your stay with Havenstone & Hotels.`,
+        },
+      })
+    );
+
+    onTriggerNotification?.('Room Service Delivered', `${roomServiceHotel.listingName}: ${summaryText} (Free)`);
+    showNotice('ok', `Delivered ${rsTotalItems} complimentary item${rsTotalItems > 1 ? 's' : ''} to your room!`);
+    setRsOrdering(false);
+    setRsQuantities({});
+    setRsSearch('');
+    setRoomServiceHotel(null);
+  };
 
   const cycleImage = (listingId: string, total: number, delta: number) => {
     if (total <= 1) return;
@@ -627,7 +789,7 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
                           <h3 className="text-[15px] font-bold leading-snug truncate">{item.name}</h3>
                           <p className="text-[11px] mt-0.5" style={{ color: theme.muted }}>
                             {isHotel
-                              ? `Hotel · ${item.hotelType === 'suite' ? `Suite (${item.suiteRooms || 1} rooms)` : 'Standard'} · ${item.roomsAvailable ?? 0} available`
+                              ? `Hotel · ${item.hotelType === 'suite' ? `Suite (${item.suiteRooms || 1} rooms)` : 'Standard'} · ${item.roomsAvailable ?? 0} available${item.roomServiceEnabled ? ' · Room Service' : ''}`
                               : `${item.category === 'apartment' ? 'Apartment' : 'House for Sale'} · ${item.bedrooms || 0} rooms · ${item.bathrooms || 0} baths`}
                           </p>
                         </div>
@@ -693,6 +855,17 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
         {/* ================= BOOKED (HOTELS) ================= */}
         {tab === 'booked' && (
           <div className="space-y-3">
+            {sharedHotels.map((sr) => (
+              <div
+                key={sr.id}
+                className="rounded-2xl p-4 border"
+                style={{ background: theme.surface, borderColor: theme.border }}
+              >
+                <p className="text-sm font-bold" style={{ color: theme.accent }}>
+                  Lodging with {sr.ownerName}
+                </p>
+              </div>
+            ))}
             {user.currentHotelLodging && (
               <div
                 className="p-3 rounded-xl border text-xs font-semibold flex items-center gap-2"
@@ -702,7 +875,7 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
                 <span>{user.currentHotelLodging}</span>
               </div>
             )}
-            {hotelBookings.length === 0 ? (
+            {hotelBookings.length === 0 && sharedHotels.length === 0 ? (
               <div
                 className="rounded-2xl p-8 text-center space-y-2 border"
                 style={{ background: theme.surface, borderColor: theme.border }}
@@ -717,6 +890,7 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
               hotelBookings.map((b) => {
                 const remaining = b.expiresAt ? b.expiresAt - nowMs : 0;
                 const matchedListing = listings.find((l) => l.id === b.listingId);
+                const hasRoomService = b.status === 'active' && Boolean(matchedListing?.roomServiceEnabled);
                 return (
                   <div
                     key={b.id}
@@ -754,6 +928,26 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
                       ))}
                     </div>
 
+                    {hasRoomService && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoomServiceHotel(b);
+                          setRsTab('food');
+                          setRsSearch('');
+                          setRsQuantities({});
+                        }}
+                        className="w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border"
+                        style={{
+                          background: theme.surfaceAlt,
+                          borderColor: theme.accent,
+                          color: theme.accent,
+                        }}
+                      >
+                        <UtensilsCrossed className="w-3.5 h-3.5" /> Request Room Service (Free)
+                      </button>
+                    )}
+
                     <div className="flex gap-2 pt-1">
                       {matchedListing && (
                         <button
@@ -785,7 +979,18 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
         {/* ================= RENT (APARTMENTS) ================= */}
         {tab === 'rent' && (
           <div className="space-y-3">
-            {apartmentRentals.length === 0 ? (
+            {sharedApartments.map((sr) => (
+              <div
+                key={sr.id}
+                className="rounded-2xl p-4 border"
+                style={{ background: theme.surface, borderColor: theme.border }}
+              >
+                <p className="text-sm font-bold" style={{ color: theme.accent }}>
+                  Stayin&apos; at {sr.ownerName}&apos;s place
+                </p>
+              </div>
+            ))}
+            {apartmentRentals.length === 0 && sharedApartments.length === 0 ? (
               <div
                 className="rounded-2xl p-8 text-center space-y-2 border"
                 style={{ background: theme.surface, borderColor: theme.border }}
@@ -840,7 +1045,18 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
         {/* ================= MY PORTFOLIO (OWNED HOUSES) ================= */}
         {tab === 'portfolio' && (
           <div className="space-y-3">
-            {portfolio.length === 0 ? (
+            {sharedHouses.map((sr) => (
+              <div
+                key={sr.id}
+                className="rounded-2xl p-4 border"
+                style={{ background: theme.surface, borderColor: theme.border }}
+              >
+                <p className="text-sm font-bold" style={{ color: theme.accent }}>
+                  Living with {sr.ownerName}
+                </p>
+              </div>
+            ))}
+            {portfolio.length === 0 && sharedHouses.length === 0 ? (
               <div
                 className="rounded-2xl p-8 text-center space-y-2 border"
                 style={{ background: theme.surface, borderColor: theme.border }}
@@ -1112,6 +1328,11 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
                   <>
                     <span>{selectedListing.hotelType === 'suite' ? `Suite · ${selectedListing.suiteRooms || 1} rooms` : 'Standard Room'}</span>
                     <span>{selectedListing.roomsAvailable ?? 0} available</span>
+                    {selectedListing.roomServiceEnabled && (
+                      <span className="flex items-center gap-1 font-semibold" style={{ color: theme.accent }}>
+                        <UtensilsCrossed className="w-3.5 h-3.5" /> Free Room Service
+                      </span>
+                    )}
                   </>
                 ) : (
                   <>
@@ -1432,6 +1653,192 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
           </div>
         </div>
       )}
+      {/* Complimentary Hotel Room Service Modal (All Foodora Items FREE) */}
+      {roomServiceHotel && (() => {
+        const q = rsSearch.trim().toLowerCase();
+        const foods = FOODORA_FOODS.filter(
+          (f) => !q || f.name.toLowerCase().includes(q) || f.category.toLowerCase().includes(q)
+        );
+        const drugs = FOODORA_DRUGS.filter(
+          (d) => !q || d.name.toLowerCase().includes(q) || d.brand.toLowerCase().includes(q)
+        );
+        return (
+          <div className="absolute inset-0 z-50 bg-black/80 flex flex-col justify-end">
+            <div
+              className="h-[88%] rounded-t-3xl flex flex-col overflow-hidden border-t"
+              style={{ background: theme.surface, borderColor: theme.border, color: theme.text }}
+            >
+              <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: theme.border }}>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: theme.accent }}>
+                    Complimentary Room Service · ₦0.00
+                  </p>
+                  <h3 className="text-sm font-bold truncate">{roomServiceHotel.listingName}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRoomServiceHotel(null)}
+                  className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
+                  style={{ background: theme.surfaceAlt }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-3.5 pt-3 space-y-2.5 shrink-0">
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl" style={{ background: theme.surfaceAlt }}>
+                  <button
+                    type="button"
+                    onClick={() => setRsTab('food')}
+                    className="py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      background: rsTab === 'food' ? theme.accent : 'transparent',
+                      color: rsTab === 'food' ? theme.accentText : theme.muted,
+                    }}
+                  >
+                    <UtensilsCrossed className="w-3.5 h-3.5" /> Food ({FOODORA_FOODS.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRsTab('pharmacy')}
+                    className="py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      background: rsTab === 'pharmacy' ? theme.accent : 'transparent',
+                      color: rsTab === 'pharmacy' ? theme.accentText : theme.muted,
+                    }}
+                  >
+                    <Pill className="w-3.5 h-3.5" /> Pharmacy ({FOODORA_DRUGS.length})
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={rsSearch}
+                  onChange={(e) => setRsSearch(e.target.value)}
+                  placeholder={`Search ${rsTab === 'food' ? 'Foodora meals' : 'medicines'}...`}
+                  className="w-full px-3 py-2 rounded-xl text-xs border focus:outline-none"
+                  style={{ background: theme.bg, color: theme.text, borderColor: theme.border }}
+                />
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2">
+                {rsTab === 'food'
+                  ? foods.map((f) => {
+                      const key = `food:${f.id}`;
+                      const qty = rsQuantities[key] || 0;
+                      return (
+                        <div
+                          key={key}
+                          className="p-2.5 rounded-xl border flex items-center gap-2.5"
+                          style={{ background: theme.surfaceAlt, borderColor: theme.border }}
+                        >
+                          <img
+                            src={f.image}
+                            alt={f.name}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-12 rounded-lg object-cover shrink-0 bg-black/20"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold truncate">{f.name}</p>
+                            <p className="text-[10px] truncate" style={{ color: theme.muted }}>
+                              {f.category} · +{f.energy} energy
+                            </p>
+                            <p className="text-[10.5px] font-bold text-emerald-400">FREE (₦0.00)</p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {qty > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAdjustRsQty(key, -1)}
+                                  className="w-6 h-6 rounded-md text-xs font-bold cursor-pointer"
+                                  style={{ background: theme.bg }}
+                                >
+                                  −
+                                </button>
+                                <span className="text-xs font-mono font-bold w-4 text-center">{qty}</span>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustRsQty(key, 1)}
+                              className="w-6 h-6 rounded-md text-xs font-bold cursor-pointer"
+                              style={{ background: theme.accent, color: theme.accentText }}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  : drugs.map((d) => {
+                      const key = `drug:${d.id}`;
+                      const qty = rsQuantities[key] || 0;
+                      return (
+                        <div
+                          key={key}
+                          className="p-2.5 rounded-xl border flex items-center gap-2.5"
+                          style={{ background: theme.surfaceAlt, borderColor: theme.border }}
+                        >
+                          <div
+                            className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+                            style={{ background: theme.bg, color: theme.accent }}
+                          >
+                            <Pill className="w-5 h-5" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold truncate">{d.name}</p>
+                            <p className="text-[10px] truncate" style={{ color: theme.muted }}>
+                              {d.brand} · {d.cureLabel}
+                            </p>
+                            <p className="text-[10.5px] font-bold text-emerald-400">FREE (₦0.00)</p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {qty > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAdjustRsQty(key, -1)}
+                                  className="w-6 h-6 rounded-md text-xs font-bold cursor-pointer"
+                                  style={{ background: theme.bg }}
+                                >
+                                  −
+                                </button>
+                                <span className="text-xs font-mono font-bold w-4 text-center">{qty}</span>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustRsQty(key, 1)}
+                              className="w-6 h-6 rounded-md text-xs font-bold cursor-pointer"
+                              style={{ background: theme.accent, color: theme.accentText }}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+              </div>
+
+              <div className="p-3.5 pb-6 border-t shrink-0" style={{ borderColor: theme.border }}>
+                <button
+                  type="button"
+                  disabled={rsTotalItems === 0 || rsOrdering}
+                  onClick={handleSubmitRoomService}
+                  className="w-full py-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+                  style={{ background: theme.accent, color: theme.accentText }}
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  {rsTotalItems === 0
+                    ? 'Select Items to Order'
+                    : `Order ${rsTotalItems} Item${rsTotalItems > 1 ? 's' : ''} — Free (₦0.00)`}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

@@ -5,7 +5,7 @@ import { Song } from '../types';
 import { ControlCenter } from './ControlCenter';
 import { AppLockPrompt } from './AppLockPrompt';
 import { IPhoneBackView } from './IPhoneBackView';
-import { getWallpaperStyle, isDarkWallpaper } from '../lib/wallpaper';
+import { getWallpaperStyle, getWallpapersForDevice, isDarkWallpaper } from '../lib/wallpaper';
 import { useConnectivityState } from '../lib/connectivity';
 import { useBatteryState, CHARGING_STARTED_EVENT } from '../lib/battery';
 import {
@@ -462,6 +462,70 @@ const FRONT_SIDE_FINISH_STYLES: Record<
     flipBtnClass: 'border-emerald-200/50 text-emerald-100',
     flipIconClass: 'text-emerald-200',
   },
+  gold: {
+    ringClass: 'ring-[2px] ring-[#dfc590]/88',
+    bezelBg:
+      'linear-gradient(90deg, rgba(235, 210, 152, 0.8) 0%, #241e10 2.6%, #09090b 6.5%, #09090b 93.5%, #241e10 97.4%, rgba(212, 184, 124, 0.8) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(255, 245, 214, 0.72), inset -2px 0 3px rgba(212, 184, 124, 0.65), inset 0 1.5px 2px rgba(255, 248, 224, 0.44)',
+    leftBtnGradient: 'from-[#fff6de] via-[#cfb173] to-[#7a6232]',
+    leftBtnBorder: 'border-[#faeac0]/65',
+    rightBtnGradient: 'from-[#fff6de] via-[#cfb173] to-[#7a6232]',
+    rightBtnBorder: 'border-[#faeac0]/65',
+    actionBtnGradient: 'from-[#fff8e6] via-[#d8ba7c] to-[#826938]',
+    actionBtnBorder: 'border-[#fff0c4]/70',
+    actionAccentBar: 'bg-amber-100/80 group-hover:bg-amber-100',
+    flipBtnClass: 'border-amber-200/45 text-amber-50',
+    flipIconClass: 'text-amber-300',
+  },
+  pacificblue: {
+    ringClass: 'ring-[2px] ring-[#4b6c84]/90',
+    bezelBg:
+      'linear-gradient(90deg, rgba(75, 108, 132, 0.82) 0%, #0e1922 2.6%, #07080a 6.5%, #07080a 93.5%, #0e1922 97.4%, rgba(56, 86, 108, 0.82) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.92), inset 2px 0 3px rgba(132, 174, 204, 0.56), inset -2px 0 3px rgba(68, 106, 134, 0.52), inset 0 1.5px 2px rgba(162, 198, 224, 0.3)',
+    leftBtnGradient: 'from-[#7da1ba] via-[#3c617a] to-[#1a3142]',
+    leftBtnBorder: 'border-[#9ec2db]/55',
+    rightBtnGradient: 'from-[#7da1ba] via-[#3c617a] to-[#1a3142]',
+    rightBtnBorder: 'border-[#9ec2db]/55',
+    actionBtnGradient: 'from-[#88abc4] via-[#416882] to-[#1d3648]',
+    actionBtnBorder: 'border-[#add0e8]/60',
+    actionAccentBar: 'bg-sky-100/75 group-hover:bg-sky-100',
+    flipBtnClass: 'border-sky-300/40 text-sky-100',
+    flipIconClass: 'text-sky-300',
+  },
+  sierrablue: {
+    ringClass: 'ring-[2px] ring-[#a8c2d8]/88',
+    bezelBg:
+      'linear-gradient(90deg, rgba(168, 194, 216, 0.82) 0%, #16202a 2.6%, #08090b 6.5%, #08090b 93.5%, #16202a 97.4%, rgba(148, 176, 200, 0.82) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(224, 238, 250, 0.7), inset -2px 0 3px rgba(154, 180, 204, 0.62), inset 0 1.5px 2px rgba(236, 246, 255, 0.4)',
+    leftBtnGradient: 'from-[#e4eef7] via-[#9ab4cc] to-[#566e85]',
+    leftBtnBorder: 'border-[#e8f2fa]/65',
+    rightBtnGradient: 'from-[#e4eef7] via-[#9ab4cc] to-[#566e85]',
+    rightBtnBorder: 'border-[#e8f2fa]/65',
+    actionBtnGradient: 'from-[#edf5fb] via-[#a3bdd4] to-[#5d7790]',
+    actionBtnBorder: 'border-white/70',
+    actionAccentBar: 'bg-sky-50/85 group-hover:bg-white',
+    flipBtnClass: 'border-sky-200/50 text-sky-50',
+    flipIconClass: 'text-sky-200',
+  },
+  alpinegreen: {
+    ringClass: 'ring-[2px] ring-[#687d6c]/90',
+    bezelBg:
+      'linear-gradient(90deg, rgba(104, 125, 108, 0.82) 0%, #121c14 2.6%, #070807 6.5%, #070807 93.5%, #121c14 97.4%, rgba(84, 104, 88, 0.82) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.92), inset 2px 0 3px rgba(162, 188, 166, 0.48), inset -2px 0 3px rgba(90, 114, 94, 0.44), inset 0 1.5px 2px rgba(178, 204, 182, 0.28)',
+    leftBtnGradient: 'from-[#9ab09e] via-[#566e5a] to-[#2c3c2f]',
+    leftBtnBorder: 'border-[#b6cab9]/50',
+    rightBtnGradient: 'from-[#9ab09e] via-[#566e5a] to-[#2c3c2f]',
+    rightBtnBorder: 'border-[#b6cab9]/50',
+    actionBtnGradient: 'from-[#a5baa8] via-[#5d7662] to-[#314335]',
+    actionBtnBorder: 'border-[#c4d6c7]/55',
+    actionAccentBar: 'bg-emerald-100/70 group-hover:bg-emerald-100',
+    flipBtnClass: 'border-emerald-300/40 text-emerald-100',
+    flipIconClass: 'text-emerald-300',
+  },
 };
 
 type PasscodeFormat = '4-digit' | '6-digit' | 'custom-numeric' | 'custom-alphanumeric';
@@ -910,6 +974,8 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     isGenericAndroid,
     isSamsungZFold8,
     isIPhone18Pro,
+    isIPhone12Pro,
+    isIPhone13Pro,
     isIPhone17Pro,
     foldUnfolded,
     foldActiveScreen,
@@ -924,18 +990,24 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     fingerprintEnabled,
     hasFingerprintHardware,
   } = useHardwareState();
+  const isNotchIPhone = isIPhone12Pro || isIPhone13Pro;
   const [instantUnlockActive, setInstantUnlockActive] = useState(false);
   const [lockedPendingAppId, setLockedPendingAppId] = useState<'settings' | 'calculator' | null>(null);
   const fingerprintUnlockedThisPressRef = useRef(false);
   const isModernShell = deviceModel !== 'standard';
   const sideFinish = FRONT_SIDE_FINISH_STYLES[chassisColor] || FRONT_SIDE_FINISH_STYLES.orange;
 
-  // Dual-screen wallpaper resolution for Samsung Z Fold 8
+  // Dual-screen wallpaper resolution for Samsung Z Fold 8 + exclusive wallpaper clamp for iPhone 12 Pro / 13 Pro
+  const exclusiveModelWallpapers = isNotchIPhone ? getWallpapersForDevice(deviceModel) : null;
   const effectiveWallpaper = isSamsungZFold8
     ? foldUnfolded || foldActiveScreen === 1
       ? foldWallpaper1 || wallpaper
       : foldWallpaper2 || wallpaper
-    : wallpaper;
+    : exclusiveModelWallpapers && exclusiveModelWallpapers.length > 0
+      ? exclusiveModelWallpapers.some((w) => w.value === wallpaper)
+        ? wallpaper
+        : exclusiveModelWallpapers[0].value
+      : wallpaper;
 
   // Smooth fold/unfold black-screen-emerge animation for Samsung Z Fold 8
   const prevFoldStateRef = useRef(foldUnfolded);
@@ -2038,20 +2110,22 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                 ? 'w-[413px] h-[872px] rounded-[70px] p-[5px]'
                 : isGenericAndroid
                   ? 'w-[413px] h-[872px] rounded-[46px] px-[10px] pt-[16px] pb-[20px]'
-                  : isModernShell
-                    ? 'w-[413px] h-[872px] rounded-[62px] p-[5px]'
-                    : 'w-[390px] h-[844px] rounded-[60px] p-[5px]'
+                  : isNotchIPhone
+                    ? 'w-[404px] h-[860px] rounded-[56px] p-[9px]'
+                    : isModernShell
+                      ? 'w-[413px] h-[872px] rounded-[62px] p-[5px]'
+                      : 'w-[390px] h-[844px] rounded-[60px] p-[5px]'
           }`}
           style={{
             boxSizing: 'border-box',
             background: isSamsungZFold8
               ? '#050608'
-              : isGenericAndroid
+              : isGenericAndroid || isNotchIPhone
                 ? '#060709'
                 : sideFinish.bezelBg,
             boxShadow: sideFinish.bezelShadow,
-            clipPath: `inset(0 round ${isSamsungZFold8 ? 16 : isIPhone18Pro ? 70 : isGenericAndroid ? 46 : isModernShell ? 62 : 60}px)`,
-            WebkitClipPath: `inset(0 round ${isSamsungZFold8 ? 16 : isIPhone18Pro ? 70 : isGenericAndroid ? 46 : isModernShell ? 62 : 60}px)`,
+            clipPath: `inset(0 round ${isSamsungZFold8 ? 16 : isIPhone18Pro ? 70 : isGenericAndroid ? 46 : isNotchIPhone ? 56 : isModernShell ? 62 : 60}px)`,
+            WebkitClipPath: `inset(0 round ${isSamsungZFold8 ? 16 : isIPhone18Pro ? 70 : isGenericAndroid ? 46 : isNotchIPhone ? 56 : isModernShell ? 62 : 60}px)`,
           }}
         >
           {/* Screen Content Capsule — concentric border-radius & strict GPU corner clipping */}
@@ -2065,18 +2139,20 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                   ? 'rounded-[65px]'
                   : isGenericAndroid
                     ? 'rounded-[34px]'
-                    : isModernShell
-                      ? 'rounded-[57px]'
-                      : 'rounded-[55px]'
+                    : isNotchIPhone
+                      ? 'rounded-[47px]'
+                      : isModernShell
+                        ? 'rounded-[57px]'
+                        : 'rounded-[55px]'
             }`}
             style={{
               ...getWallpaperStyle(effectiveWallpaper),
               transition: 'background 0.42s cubic-bezier(0.22, 1, 0.36, 1)',
               isolation: 'isolate',
               overflow: 'hidden',
-              borderRadius: `${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isModernShell ? 57 : 55}px`,
-              clipPath: `inset(0 round ${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isModernShell ? 57 : 55}px)`,
-              WebkitClipPath: `inset(0 round ${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isModernShell ? 57 : 55}px)`,
+              borderRadius: `${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isNotchIPhone ? 47 : isModernShell ? 57 : 55}px`,
+              clipPath: `inset(0 round ${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isNotchIPhone ? 47 : isModernShell ? 57 : 55}px)`,
+              WebkitClipPath: `inset(0 round ${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isNotchIPhone ? 47 : isModernShell ? 57 : 55}px)`,
               WebkitMaskImage: '-webkit-radial-gradient(white, black)',
               transform: 'translateZ(0)',
             }}
@@ -2183,7 +2259,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               return (
                 <div
                   className={`absolute ${
-                    isAndroid ? 'top-[8px] px-5' : 'top-[15px] px-7'
+                    isAndroid ? 'top-[8px] px-5' : isNotchIPhone ? 'top-[4px] px-5' : 'top-[15px] px-7'
                   } inset-x-0 h-[34px] flex justify-between items-center z-[124] bg-transparent ${statusBarColorClass} font-sans text-[11px] select-none pointer-events-none`}
                 >
                   {/* Top-Left Time Trigger Zone (Tap or Swipe Down to open Control Center on Lock Screen or Unlocked) */}
@@ -2531,11 +2607,48 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               )}
             </AnimatePresence>
 
-            {/* Dynamic Island Container dead-centered at the top (iPhone only — Android uses normal pop-up notifications) */}
-            {!isAndroid && screenMode !== 'off' && (
+            {/* Classic iPhone 12 Pro / 13 Pro Notch (NOT Dynamic Island) */}
+            {isNotchIPhone && screenMode !== 'off' && (
+              <div
+                id="iphone_classic_notch"
+                onClick={() => {
+                  if (screenMode === 'locked') {
+                    handlePadlockUnlockTrigger();
+                  } else if (isScreenRecording) {
+                    stopScreenRecording();
+                  }
+                }}
+                className={`absolute top-0 left-1/2 -translate-x-1/2 z-[125] bg-[#060709] rounded-b-[20px] flex items-center justify-center gap-3 shadow-[0_2px_8px_rgba(0,0,0,0.55)] cursor-pointer ${
+                  isIPhone12Pro ? 'w-[202px] h-[30px]' : 'w-[162px] h-[30px]'
+                }`}
+              >
+                {/* Earpiece speaker grille */}
+                <div
+                  className={`${
+                    isIPhone12Pro ? 'w-[48px] h-[4.5px]' : 'w-[54px] h-[4px]'
+                  } rounded-full bg-[#1a1c20] border border-white/[0.04]`}
+                />
+                {/* Almost-invisible front TrueDepth camera lens */}
+                <div
+                  className="w-[10px] h-[10px] rounded-full opacity-[0.22]"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 38% 34%, #111c36 0%, #05070e 60%, #000000 100%)',
+                  }}
+                />
+                {isScreenRecording && (
+                  <span className="absolute left-3 w-2 h-2 rounded-full bg-[#FF3B30] animate-pulse" />
+                )}
+              </div>
+            )}
+
+            {/* Dynamic Island Container dead-centered at the top (iPhone 16+ only — Notch on 12/13 Pro, pop-ups on Android) */}
+            {!isAndroid && screenMode !== 'off' && (!isNotchIPhone || !isCompactIsland) && (
               <div
                 id="dynamic_island_container"
-                className="absolute top-[15px] left-1/2 -translate-x-1/2 flex items-start justify-center z-[125] pointer-events-none"
+                className={`absolute ${
+                  isNotchIPhone ? 'top-[34px]' : 'top-[15px]'
+                } left-1/2 -translate-x-1/2 flex items-start justify-center z-[125] pointer-events-none`}
               >
                 <motion.div
                   id="dynamic_island"

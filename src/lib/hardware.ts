@@ -4,6 +4,8 @@ import { AppStoreItem } from '../types';
 
 export type DeviceModel =
   | 'standard'
+  | 'iPhone12Pro'
+  | 'iPhone13Pro'
   | 'iPhone16'
   | 'iPhone16Plus'
   | 'iPhone16Pro'
@@ -14,6 +16,8 @@ export type DeviceModel =
   | 'android';
 
 export type ShopitDeviceModelLabel =
+  | 'iPhone 12 Pro'
+  | 'iPhone 13 Pro'
   | 'iPhone 16 Pro'
   | 'iPhone 16 Plus'
   | 'iPhone 16'
@@ -91,11 +95,17 @@ export type PhoneChassisColor =
   | 'lavender'
   | 'graphite'
   | 'cream'
-  | 'pistachio';
+  | 'pistachio'
+  | 'gold'
+  | 'pacificblue'
+  | 'sierrablue'
+  | 'alpinegreen';
 
 export type DeviceStorageCapacity = '32GB' | '64GB' | '128GB' | '256GB' | '512GB' | '1TB' | '2TB';
 
 export const DEVICE_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['256GB', '512GB', '1TB'];
+export const IPHONE_12_PRO_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['128GB', '256GB', '512GB'];
+export const IPHONE_13_PRO_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['128GB', '256GB', '512GB', '1TB'];
 export const IPHONE_16_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['128GB', '256GB', '512GB'];
 export const IPHONE_18_PRO_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['256GB', '512GB', '1TB', '2TB'];
 export const SAMSUNG_Z_FOLD_8_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['256GB', '512GB', '1TB'];
@@ -134,6 +144,25 @@ export const ALL_CHASSIS_COLORS: PhoneChassisColor[] = [
   'graphite',
   'cream',
   'pistachio',
+  'gold',
+  'pacificblue',
+  'sierrablue',
+  'alpinegreen',
+];
+
+export const IPHONE_12_PRO_COLORS: PhoneChassisColor[] = [
+  'silver',
+  'graphite',
+  'gold',
+  'pacificblue',
+];
+
+export const IPHONE_13_PRO_COLORS: PhoneChassisColor[] = [
+  'graphite',
+  'gold',
+  'silver',
+  'sierrablue',
+  'alpinegreen',
 ];
 
 export const IPHONE_16_PRO_COLORS: PhoneChassisColor[] = [
@@ -347,6 +376,30 @@ export const PHONE_CHASSIS_COLOR_OPTIONS: Array<{
     swatchStyle: 'linear-gradient(145deg, #dbe6e3 0%, #adc0bb 100%)',
     accentHex: '#c5d4d0',
   },
+  {
+    id: 'gold',
+    label: 'Gold',
+    swatchStyle: 'linear-gradient(145deg, #f3e4c3 0%, #c9ab72 100%)',
+    accentHex: '#dfc590',
+  },
+  {
+    id: 'pacificblue',
+    label: 'Pacific Blue',
+    swatchStyle: 'linear-gradient(145deg, #4b6c84 0%, #244054 100%)',
+    accentHex: '#35566e',
+  },
+  {
+    id: 'sierrablue',
+    label: 'Sierra Blue',
+    swatchStyle: 'linear-gradient(145deg, #b6cde0 0%, #7d9cb8 100%)',
+    accentHex: '#9ab4cc',
+  },
+  {
+    id: 'alpinegreen',
+    label: 'Alpine Green',
+    swatchStyle: 'linear-gradient(145deg, #687d6c 0%, #3b4f3f 100%)',
+    accentHex: '#526856',
+  },
 ];
 
 export function isValidChassisColor(raw: unknown): raw is PhoneChassisColor {
@@ -377,6 +430,10 @@ export function getColorsForDeviceModel(
   let allowed: PhoneChassisColor[];
   if (model === 'Samsung Z Fold 8' || model === 'samsungZFold8') {
     allowed = SAMSUNG_Z_FOLD_8_COLORS;
+  } else if (model === 'iPhone 12 Pro' || model === 'iPhone12Pro') {
+    allowed = IPHONE_12_PRO_COLORS;
+  } else if (model === 'iPhone 13 Pro' || model === 'iPhone13Pro') {
+    allowed = IPHONE_13_PRO_COLORS;
   } else if (model === 'iPhone 18 Pro' || model === 'iPhone18Pro') {
     allowed = IPHONE_18_PRO_COLORS;
   } else if (model === 'Android' || model === 'android') {
@@ -401,6 +458,12 @@ export function getColorsForDeviceModel(
 export function getStorageOptionsForDeviceModel(
   model: ShopitDeviceModelLabel | DeviceModel
 ): DeviceStorageCapacity[] {
+  if (model === 'iPhone 12 Pro' || model === 'iPhone12Pro') {
+    return IPHONE_12_PRO_STORAGE_OPTIONS;
+  }
+  if (model === 'iPhone 13 Pro' || model === 'iPhone13Pro') {
+    return IPHONE_13_PRO_STORAGE_OPTIONS;
+  }
   if (model === 'iPhone 18 Pro' || model === 'iPhone18Pro') {
     return IPHONE_18_PRO_STORAGE_OPTIONS;
   }
@@ -426,6 +489,8 @@ export function getStorageOptionsForDeviceModel(
 export function toDeviceModel(
   modelLabel?: string | null
 ):
+  | 'iPhone12Pro'
+  | 'iPhone13Pro'
   | 'iPhone16'
   | 'iPhone16Plus'
   | 'iPhone16Pro'
@@ -435,6 +500,8 @@ export function toDeviceModel(
   | 'samsungZFold8'
   | 'android' {
   if (modelLabel === 'Samsung Z Fold 8' || modelLabel === 'samsungZFold8') return 'samsungZFold8';
+  if (modelLabel === 'iPhone 12 Pro' || modelLabel === 'iPhone12Pro') return 'iPhone12Pro';
+  if (modelLabel === 'iPhone 13 Pro' || modelLabel === 'iPhone13Pro') return 'iPhone13Pro';
   if (modelLabel === 'iPhone 18 Pro' || modelLabel === 'iPhone18Pro') return 'iPhone18Pro';
   if (modelLabel === 'Android' || modelLabel === 'android') return 'android';
   if (modelLabel === 'iPhone 16 Pro' || modelLabel === 'iPhone16Pro') return 'iPhone16Pro';
@@ -447,6 +514,8 @@ export function toDeviceModel(
 
 export function formatDeviceModelLabel(model: DeviceModel, customAndroidName?: string): string {
   if (model === 'samsungZFold8') return 'Samsung Z Fold 8';
+  if (model === 'iPhone12Pro') return 'iPhone 12 Pro';
+  if (model === 'iPhone13Pro') return 'iPhone 13 Pro';
   if (model === 'iPhone18Pro') return 'iPhone 18 Pro';
   if (model === 'android') return customAndroidName?.trim() || readAndroidPhoneName();
   if (model === 'iPhone16Pro') return 'iPhone 16 Pro';
@@ -569,6 +638,8 @@ export function readDeviceModel(): DeviceModel {
   try {
     const raw = localStorage.getItem(DEVICE_MODEL_STORAGE_KEY);
     if (raw === 'samsungZFold8') return 'samsungZFold8';
+    if (raw === 'iPhone12Pro') return 'iPhone12Pro';
+    if (raw === 'iPhone13Pro') return 'iPhone13Pro';
     if (raw === 'iPhone18Pro') return 'iPhone18Pro';
     if (raw === 'iPhone16') return 'iPhone16';
     if (raw === 'iPhone16Plus') return 'iPhone16Plus';
@@ -1132,6 +1203,8 @@ export function useHardwareState() {
     isGenericAndroid: deviceModel === 'android',
     isSamsungZFold8,
     isIPhone18Pro,
+    isIPhone12Pro: deviceModel === 'iPhone12Pro',
+    isIPhone13Pro: deviceModel === 'iPhone13Pro',
     isIPhone16: deviceModel === 'iPhone16',
     isIPhone16Plus: deviceModel === 'iPhone16Plus',
     isIPhone16Pro: deviceModel === 'iPhone16Pro',

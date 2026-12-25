@@ -13,7 +13,7 @@ export default defineConfig(() => {
       },
     },
     optimizeDeps: {
-      include: ['react', 'react-dom', 'dom-to-image-more', 'html2canvas'],
+      include: ['react', 'react-dom', 'html2canvas-pro', 'modern-screenshot'],
     },
     server: {
       port: 3000,

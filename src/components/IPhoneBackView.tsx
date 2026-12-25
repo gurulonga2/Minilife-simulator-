@@ -904,6 +904,98 @@ const BACK_COLOR_PALETTES: Record<PhoneChassisColor, BackColorPalette> = {
     appleLogoStops: ['#a4b8b2', '#8fa49e', '#7a908a'],
     appleLogoStroke: 'rgba(255,255,255,0.28)',
   },
+  gold: {
+    btnLeftBg: 'linear-gradient(90deg, #faf0d8 0%, #d4b87c 55%, #9c824a 100%)',
+    btnRightBg: 'linear-gradient(270deg, #faf0d8 0%, #d4b87c 55%, #9c824a 100%)',
+    frameBg: 'linear-gradient(145deg, #f3e4c3 0%, #e4cfa3 48%, #d2b987 100%)',
+    frameShadow: '0 26px 70px rgba(0,0,0,0.8), inset 0 1px 2px rgba(255,250,235,0.8), inset 0 -2px 6px rgba(105,82,36,0.32)',
+    topSheenBg: 'linear-gradient(180deg, rgba(255,250,236,0.42) 0%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(120,96,46,0.22) 0%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg: 'rgba(162, 134, 78, 0.5)',
+    antennaRightBg: 'rgba(162, 134, 78, 0.5)',
+    plateauBg: 'linear-gradient(145deg, #f6ead0 0%, #d7bf8e 100%)',
+    plateauShadow: '0 5px 14px rgba(72, 54, 18, 0.28), inset 0 1px 2px rgba(255,252,240,0.72)',
+    lensRingBg: 'linear-gradient(145deg, #fff6df 0%, #b89c62 100%)',
+    lensRingShadow: '0 2px 6px rgba(0,0,0,0.28)',
+    flashOuterRingShadow: 'inset 0 1px 2px rgba(0,0,0,0.25)',
+    micBevelBg: 'rgba(140,116,64,0.48)',
+    micHoleBg: '#1c170e',
+    micHoleShadow: 'inset 0 1px 2px rgba(0,0,0,0.82)',
+    glassPanelBg: 'linear-gradient(172deg, #f1e2c0 0%, #e1ca9c 50%, #cfB682 100%)',
+    glassPanelShadow: 'inset 0 1px 2px rgba(255,250,232,0.52)',
+    glassGrainBg: 'none',
+    appleLogoStops: ['#c9b07e', '#b59b68', '#a08756'],
+    appleLogoStroke: 'rgba(255,255,255,0.34)',
+  },
+  pacificblue: {
+    btnLeftBg: 'linear-gradient(90deg, #7da1ba 0%, #3d637d 55%, #1e374a 100%)',
+    btnRightBg: 'linear-gradient(270deg, #7da1ba 0%, #3d637d 55%, #1e374a 100%)',
+    frameBg: 'linear-gradient(145deg, #4b6c84 0%, #36566d 50%, #244054 100%)',
+    frameShadow: '0 26px 72px rgba(0,0,0,0.88), inset 0 1px 2px rgba(180,214,238,0.42), inset 0 -2px 6px rgba(12,24,34,0.55)',
+    topSheenBg: 'linear-gradient(180deg, rgba(168,206,232,0.26) 0%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(14,28,40,0.35) 0%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg: 'rgba(96, 134, 160, 0.48)',
+    antennaRightBg: 'rgba(96, 134, 160, 0.48)',
+    plateauBg: 'linear-gradient(145deg, #52738c 0%, #2a475c 100%)',
+    plateauShadow: '0 6px 16px rgba(6, 16, 24, 0.42), inset 0 1px 2px rgba(182,216,240,0.36)',
+    lensRingBg: 'linear-gradient(145deg, #749bb5 0%, #284357 100%)',
+    lensRingShadow: '0 2px 6px rgba(0,0,0,0.45)',
+    flashOuterRingShadow: 'inset 0 1px 2px rgba(0,0,0,0.35)',
+    micBevelBg: 'rgba(84,118,142,0.5)',
+    micHoleBg: '#091016',
+    micHoleShadow: 'inset 0 1px 2px rgba(0,0,0,0.9)',
+    glassPanelBg: 'linear-gradient(172deg, #4b6c84 0%, #37576e 50%, #254155 100%)',
+    glassPanelShadow: 'inset 0 1px 2px rgba(168,206,232,0.2)',
+    glassGrainBg: 'none',
+    appleLogoStops: ['#2b475c', '#20384a', '#172b3a'],
+    appleLogoStroke: 'rgba(176,214,240,0.18)',
+  },
+  sierrablue: {
+    btnLeftBg: 'linear-gradient(90deg, #dde9f4 0%, #9ab4cc 55%, #6a87a1 100%)',
+    btnRightBg: 'linear-gradient(270deg, #dde9f4 0%, #9ab4cc 55%, #6a87a1 100%)',
+    frameBg: 'linear-gradient(145deg, #bdd2e4 0%, #a2bcd3 50%, #8aa7c1 100%)',
+    frameShadow: '0 26px 70px rgba(0,0,0,0.82), inset 0 1px 2px rgba(242,248,255,0.72), inset 0 -2px 6px rgba(56,78,98,0.32)',
+    topSheenBg: 'linear-gradient(180deg, rgba(240,248,255,0.38) 0%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(64,88,110,0.24) 0%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg: 'rgba(112, 140, 166, 0.45)',
+    antennaRightBg: 'rgba(112, 140, 166, 0.45)',
+    plateauBg: 'linear-gradient(145deg, #c6daea 0%, #8faac3 100%)',
+    plateauShadow: '0 5px 14px rgba(38, 56, 74, 0.28), inset 0 1px 2px rgba(246,251,255,0.68)',
+    lensRingBg: 'linear-gradient(145deg, #e4eef7 0%, #7f9cb6 100%)',
+    lensRingShadow: '0 2px 6px rgba(0,0,0,0.28)',
+    flashOuterRingShadow: 'inset 0 1px 2px rgba(0,0,0,0.25)',
+    micBevelBg: 'rgba(98,124,148,0.45)',
+    micHoleBg: '#121c26',
+    micHoleShadow: 'inset 0 1px 2px rgba(0,0,0,0.85)',
+    glassPanelBg: 'linear-gradient(172deg, #bad0e2 0%, #a0bacf 50%, #89a5bf 100%)',
+    glassPanelShadow: 'inset 0 1px 2px rgba(235,245,255,0.44)',
+    glassGrainBg: 'none',
+    appleLogoStops: ['#7a96af', '#6a869f', '#5a758d'],
+    appleLogoStroke: 'rgba(255,255,255,0.28)',
+  },
+  alpinegreen: {
+    btnLeftBg: 'linear-gradient(90deg, #9ab09e 0%, #5b7360 55%, #344738 100%)',
+    btnRightBg: 'linear-gradient(270deg, #9ab09e 0%, #5b7360 55%, #344738 100%)',
+    frameBg: 'linear-gradient(145deg, #687d6c 0%, #526756 50%, #3b4f3f 100%)',
+    frameShadow: '0 26px 72px rgba(0,0,0,0.88), inset 0 1px 2px rgba(190,214,196,0.38), inset 0 -2px 6px rgba(18,28,20,0.52)',
+    topSheenBg: 'linear-gradient(180deg, rgba(186,212,190,0.22) 0%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(18,28,20,0.34) 0%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg: 'rgba(116, 140, 120, 0.45)',
+    antennaRightBg: 'rgba(116, 140, 120, 0.45)',
+    plateauBg: 'linear-gradient(145deg, #6e8472 0%, #3f5443 100%)',
+    plateauShadow: '0 6px 16px rgba(12, 20, 14, 0.4), inset 0 1px 2px rgba(196,220,200,0.32)',
+    lensRingBg: 'linear-gradient(145deg, #8aa38e 0%, #3b4f3f 100%)',
+    lensRingShadow: '0 2px 6px rgba(0,0,0,0.42)',
+    flashOuterRingShadow: 'inset 0 1px 2px rgba(0,0,0,0.35)',
+    micBevelBg: 'rgba(92,114,96,0.48)',
+    micHoleBg: '#0c120d',
+    micHoleShadow: 'inset 0 1px 2px rgba(0,0,0,0.88)',
+    glassPanelBg: 'linear-gradient(172deg, #657a69 0%, #4e6352 50%, #394d3d 100%)',
+    glassPanelShadow: 'inset 0 1px 2px rgba(182,208,186,0.18)',
+    glassGrainBg: 'none',
+    appleLogoStops: ['#405444', '#334637', '#28392c'],
+    appleLogoStroke: 'rgba(190,214,196,0.18)',
+  },
 };
 
 const CameraLens: React.FC<{
@@ -1047,6 +1139,7 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
   const is18Pro = deviceModel === 'iPhone18Pro';
   const isAndroid = deviceModel === 'android';
   const isAir = deviceModel === 'iPhone17Air';
+  const is12Or13Pro = deviceModel === 'iPhone12Pro' || deviceModel === 'iPhone13Pro';
   const is16Pro = deviceModel === 'iPhone16Pro';
   const is16Base = deviceModel === 'iPhone16' || deviceModel === 'iPhone16Plus';
   const isModernShell = deviceModel !== 'standard';
@@ -1321,7 +1414,7 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
               </button>
             )}
           </>
-        ) : is16Pro ? (
+        ) : is16Pro || is12Or13Pro ? (
           /* ============================================================
              iPHONE 16 PRO REAR CHASSIS:
              - Seamless textured matte back glass + centered Apple Logo
@@ -1370,10 +1463,14 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
               style={{ background: palette.antennaRightBg }}
             />
 
-            {/* Top-Left Rounded-Square Pro Triple Camera Bump */}
+            {/* Top-Left Rounded-Square Pro Triple Camera Bump (16 Pro raised & enlarged; 12/13 Pro keep previous 16 Pro bump) */}
             <div
               id="iphone16_pro_camera_bump"
-              className="absolute left-[18px] top-[18px] w-[230px] h-[230px] rounded-[50px]"
+              className={`absolute ${
+                is16Pro
+                  ? 'left-[14px] top-[11px] w-[250px] h-[250px] rounded-[54px]'
+                  : 'left-[18px] top-[18px] w-[230px] h-[230px] rounded-[50px]'
+              }`}
               style={{
                 background: palette.plateauBg,
                 boxShadow: palette.plateauShadow,
@@ -1381,7 +1478,9 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
             >
               {/* Fine frosted glass micro-grain */}
               <svg
-                className="absolute inset-0 w-full h-full opacity-[0.06] pointer-events-none mix-blend-overlay rounded-[50px]"
+                className={`absolute inset-0 w-full h-full opacity-[0.06] pointer-events-none mix-blend-overlay ${
+                  is16Pro ? 'rounded-[54px]' : 'rounded-[50px]'
+                }`}
                 aria-hidden="true"
               >
                 <filter id={grainFilterId}>
@@ -1399,8 +1498,8 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
               {/* Top-Left Lens */}
               <div className="absolute left-[13px] top-[13px]">
                 <CameraLens
-                  size={96}
-                  apertureSize={26}
+                  size={is16Pro ? 104 : 96}
+                  apertureSize={is16Pro ? 28 : 26}
                   ringBg={palette.lensRingBg}
                   ringShadow={palette.lensRingShadow}
                 />
@@ -1409,8 +1508,8 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
               {/* Bottom-Left Lens */}
               <div className="absolute left-[13px] bottom-[13px]">
                 <CameraLens
-                  size={96}
-                  apertureSize={28}
+                  size={is16Pro ? 104 : 96}
+                  apertureSize={is16Pro ? 30 : 28}
                   ringBg={palette.lensRingBg}
                   ringShadow={palette.lensRingShadow}
                 />
@@ -1419,8 +1518,8 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
               {/* Middle-Right Lens */}
               <div className="absolute right-[13px] top-1/2 -translate-y-1/2">
                 <CameraLens
-                  size={96}
-                  apertureSize={33}
+                  size={is16Pro ? 104 : 96}
+                  apertureSize={is16Pro ? 35 : 33}
                   ringBg={palette.lensRingBg}
                   ringShadow={palette.lensRingShadow}
                 />
@@ -1882,9 +1981,9 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
               }}
             />
 
-            {/* FULL-WIDTH RAISED CAMERA PLATEAU (CNC-Milled iPhone 17 Pro Max) */}
+            {/* FULL-WIDTH RAISED CAMERA PLATEAU (CNC-Milled iPhone 17 Pro / 18 Pro — raised closer to top) */}
             <div
-              className={`absolute left-[16px] right-[16px] top-[18px] ${
+              className={`absolute left-[13px] right-[13px] top-[10px] ${
                 isIPhone17Pro ? 'rounded-[58px]' : 'rounded-[54px]'
               }`}
               style={{
