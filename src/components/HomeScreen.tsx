@@ -9,6 +9,7 @@ import { WidgetCalendar } from './WidgetCalendar';
 import { isDarkWallpaper } from '../lib/wallpaper';
 import { getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from '../lib/time';
 import { useHardwareState } from '../lib/hardware';
+import { DEVICE_SMS_UPDATED_EVENT, getUnreadSmsCount } from '../lib/smsInbox';
 
 interface HomeScreenProps {
   onAppClick: (id: string) => void;
@@ -81,6 +82,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
       dayNumber: d.getDate(),
     };
   });
+  const [unreadSmsCount, setUnreadSmsCount] = useState<number>(() => getUnreadSmsCount());
+
+  useEffect(() => {
+    const syncSms = () => setUnreadSmsCount(getUnreadSmsCount());
+    syncSms();
+    window.addEventListener(DEVICE_SMS_UPDATED_EVENT, syncSms);
+    window.addEventListener('storage', syncSms);
+    return () => {
+      window.removeEventListener(DEVICE_SMS_UPDATED_EVENT, syncSms);
+      window.removeEventListener('storage', syncSms);
+    };
+  }, []);
 
   useEffect(() => {
     const sync = () => {
@@ -870,16 +883,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
         id="homescreen_dock" 
         className="mx-4 bg-white/30 backdrop-blur-2xl border border-white/20 rounded-[35px] px-2 py-3.5 flex justify-around items-center shadow-sm shrink-0 z-10"
       >
-        {dockApps.map(dapp => (
-          <button 
-            id={`homescreen_app_${dapp.id}`}
-            key={dapp.id} 
-            onClick={() => handleIconClick(dapp.id)}
-            className="flex flex-col items-center hover:scale-105 active:scale-90 transition-transform cursor-pointer"
-          >
-            {renderAppIconGraphicDock(dapp.iconType)}
-          </button>
-        ))}
+        {dockApps.map(dapp => {
+          const isMsg = dapp.id === 'messages' || dapp.iconType === 'messages';
+          const badgeLabel =
+            isMsg && unreadSmsCount > 0
+              ? isGenericAndroid && !isSamsungZFold8 && unreadSmsCount > 99
+                ? '99+'
+                : String(unreadSmsCount)
+              : null;
+          return (
+            <button
+              id={`homescreen_app_${dapp.id}`}
+              key={dapp.id}
+              onClick={() => handleIconClick(dapp.id)}
+              className="relative flex flex-col items-center hover:scale-105 active:scale-90 transition-transform cursor-pointer"
+            >
+              {renderAppIconGraphicDock(dapp.iconType)}
+              {badgeLabel && (
+                <span
+                  id="messages_unread_badge"
+                  className="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#FF3B30] text-white text-[10.5px] font-bold flex items-center justify-center shadow-md border border-white/25 tabular-nums leading-none"
+                >
+                  {badgeLabel}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

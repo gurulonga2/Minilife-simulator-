@@ -85,6 +85,8 @@ import { ProfileApp } from './ProfileApp';
 import { FoodoraHealthApp } from './FoodoraHealthApp';
 import { RefrigeratorApp } from './RefrigeratorApp';
 import { KashApp } from './KashApp';
+import { PhoneNumbersPanel } from './PhoneNumbersPanel';
+import { getDevicePhoneNumbers } from '../lib/lifeProfile';
 import {
   FileAttachmentMeta,
   registerSessionFile,
@@ -10695,16 +10697,19 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               {/* User profile row 'My Card' */}
               <div 
                 className="flex items-center gap-3 py-2 border-b border-zinc-850 cursor-pointer hover:bg-zinc-900/20"
-                onClick={() => setSelectedContactDetail({
-                  id: 'c_me',
-                  firstName: firstName || 'Edward',
-                  lastName: lastName || 'Azubuike',
-                  phoneCountryCode: '+1',
-                  phoneNumber: 'Edward\'s Personal ID',
-                  avatarColor: 'linear-gradient(135deg, #1e3c72 0%, #2a5298 100%)',
-                  starred: false,
-                  isOwner: true
-                })}
+                onClick={() => {
+                  const nums = getDevicePhoneNumbers();
+                  setSelectedContactDetail({
+                    id: 'c_me',
+                    firstName: firstName || 'User',
+                    lastName: lastName || '',
+                    phoneCountryCode: '',
+                    phoneNumber: nums.primary,
+                    avatarColor: 'linear-gradient(135deg, #1e3c72 0%, #2a5298 100%)',
+                    starred: false,
+                    isOwner: true
+                  });
+                }}
               >
                 <div className="w-13 h-13 rounded-full bg-zinc-700 font-extrabold text-white text-base flex items-center justify-center border border-zinc-800 shadow-md">
                   {getInitials(firstName, lastName)}
@@ -11099,10 +11104,16 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
                 {/* Number lists */}
                 <div className="space-y-4">
-                  <div className="bg-zinc-900 border border-zinc-850 rounded-2xl p-4 space-y-1 shadow">
-                    <p className="text-[8.5px] text-zinc-500 font-black uppercase tracking-wider">mobile</p>
-                    <p className="text-sm font-bold text-white font-mono tracking-wide">{selectedContactDetail.phoneCountryCode} {selectedContactDetail.phoneNumber}</p>
-                  </div>
+                  {selectedContactDetail.isOwner ? (
+                    <div className="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-3.5 shadow">
+                      <PhoneNumbersPanel setActiveApp={setActiveApp} title="My Device Numbers" />
+                    </div>
+                  ) : (
+                    <div className="bg-zinc-900 border border-zinc-850 rounded-2xl p-4 space-y-1 shadow">
+                      <p className="text-[8.5px] text-zinc-500 font-black uppercase tracking-wider">mobile</p>
+                      <p className="text-sm font-bold text-white font-mono tracking-wide">{selectedContactDetail.phoneCountryCode} {selectedContactDetail.phoneNumber}</p>
+                    </div>
+                  )}
                 </div>
 
               </div>

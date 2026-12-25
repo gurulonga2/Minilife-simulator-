@@ -42,6 +42,13 @@ import {
   creditKashFromExternal,
   type KashUserProfile,
 } from '../lib/kash';
+import {
+  VNUMBERS_ACCOUNT_NAME,
+  VNUMBERS_BANK_NAME,
+  completeVnumbersPayment,
+  isVnumbersActiveAccountNumber,
+} from '../lib/phoneNumbers';
+import { setSecondaryDevicePhone } from '../lib/lifeProfile';
 
 interface MoniPayAppProps {
   systemTime: Date;
@@ -648,10 +655,26 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
           const timer = setTimeout(() => {
             setResolvedName('Foodora');
             setCustomRecipientName('Foodora');
-            setResolvedBankLabel('Foodora Health');
+            setResolvedBankLabel('Flutterwave');
+            setTransferBank('Other');
+            setCustomTransferBank('Flutterwave');
             setIsRecipientLocked(true);
             setIsResolvingAccount(false);
           }, 300);
+          return () => clearTimeout(timer);
+        }
+        const vnumSession = isVnumbersActiveAccountNumber(cleaned);
+        if (vnumSession) {
+          setIsResolvingAccount(true);
+          const timer = setTimeout(() => {
+            setResolvedName(VNUMBERS_ACCOUNT_NAME);
+            setCustomRecipientName(VNUMBERS_ACCOUNT_NAME);
+            setResolvedBankLabel(VNUMBERS_BANK_NAME);
+            setTransferBank('Other');
+            setCustomTransferBank(VNUMBERS_BANK_NAME);
+            setIsRecipientLocked(true);
+            setIsResolvingAccount(false);
+          }, 280);
           return () => clearTimeout(timer);
         }
         if (isGobetDepositAccountNumber(cleaned)) {
@@ -932,6 +955,13 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
       setReceiptReturnScreen('dashboard');
       setActiveReceipt(txDetails);
       addLog(`MoniPay: Transferred ₦${amt} (Fee: ₦${fee}) to ${finalRecipient}`);
+
+      // Complete pending Vnumbers virtual number purchase if matched
+      const vnumDone = completeVnumbersPayment(transferTargetAcct, amt);
+      if (vnumDone.ok && vnumDone.newNumber && vnumDone.session) {
+        setSecondaryDevicePhone(vnumDone.newNumber, vnumDone.session.countryName);
+        addLog(`Vnumbers: Purchased ${vnumDone.session.countryName} number ${vnumDone.newNumber}`);
+      }
 
       // Dispatch mail notification for Transfer
       window.dispatchEvent(new CustomEvent('send_virtual_mail', {
@@ -2406,7 +2436,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                       />
                     ) : (
                       <span className="text-xs font-extrabold truncate block">
-                        {isRecipientLocked ? 'Shopit Store' : (customRecipientName || resolvedName)}
+                        {customRecipientName || resolvedName}
                       </span>
                     )}
                     {resolvedBankLabel && (

@@ -833,6 +833,19 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     };
   }, []);
 
+  // iOS fluctuating cellular signal strength (mostly 4 bars, occasionally dips to 3, 2, or 1)
+  const [iosSignalBars, setIosSignalBars] = useState<1 | 2 | 3 | 4>(4);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const r = Math.random();
+      if (r < 0.64) setIosSignalBars(4);
+      else if (r < 0.84) setIosSignalBars(3);
+      else if (r < 0.94) setIosSignalBars(2);
+      else setIosSignalBars(1);
+    }, 6500);
+    return () => window.clearInterval(id);
+  }, []);
+
   // Control Center, Brightness Overlay, Screenshot & Screen Recording states
   const [isControlCenterOpen, setIsControlCenterOpen] = useState(false);
   const [screenBrightness, setScreenBrightness] = useState(() => {
@@ -2048,6 +2061,18 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             style={{
               ...getWallpaperStyle(effectiveWallpaper),
               transition: 'background 0.5s ease-in-out',
+              isolation: 'isolate',
+              WebkitMaskImage: '-webkit-radial-gradient(white, black)',
+              maskImage: 'radial-gradient(white, black)',
+              clipPath: isSamsungZFold8
+                ? 'inset(0 round 12px)'
+                : isIPhone18Pro
+                  ? 'inset(0 round 65px)'
+                  : isGenericAndroid
+                    ? 'inset(0 round 34px)'
+                    : isModernShell
+                      ? 'inset(0 round 57px)'
+                      : 'inset(0 round 55px)',
             }}
           >
             {/* Samsung Z Fold 8 Fold/Unfold Black-Screen-Emerge Animation Overlay */}
@@ -2188,10 +2213,44 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                     <StatusBarClock />
                   </button>
 
-                  {/* Top-Right Status Icons (Modern iOS Cellular, Wi-Fi & Rounded-Pill Battery) */}
+                  {/* Top-Right Status Icons */}
                   <div className="flex items-center gap-1.5 pointer-events-none" id="statusbar_icons">
                     {airplaneMode ? (
                       <Plane id="statusbar_airplane_icon" className={`w-3.5 h-3.5 ${iconColorClass}`} />
+                    ) : !isAndroid ? (
+                      <>
+                        {cellular && (
+                          <div className="flex items-center gap-[3px]">
+                            <svg
+                              id="statusbar_cellular_icon"
+                              viewBox="0 0 18 12"
+                              className={`w-[16px] h-[11px] ${iconColorClass}`}
+                              aria-label={`Cellular signal ${iosSignalBars} of 4 bars`}
+                            >
+                              <rect x="0.8" y="8" width="2.9" height="3.6" rx="0.9" fill="currentColor" opacity={iosSignalBars >= 1 ? 1 : 0.28} />
+                              <rect x="5" y="5.7" width="2.9" height="5.9" rx="0.9" fill="currentColor" opacity={iosSignalBars >= 2 ? 1 : 0.28} />
+                              <rect x="9.2" y="3.3" width="2.9" height="8.3" rx="0.9" fill="currentColor" opacity={iosSignalBars >= 3 ? 1 : 0.28} />
+                              <rect x="13.4" y="0.9" width="2.9" height="10.7" rx="0.9" fill="currentColor" opacity={iosSignalBars >= 4 ? 1 : 0.28} />
+                            </svg>
+                            {!wifi && (
+                              <span className={`text-[9.5px] font-bold tracking-tight leading-none ${iconColorClass}`}>
+                                LTE
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {wifi && (
+                          <svg
+                            id="statusbar_wifi_icon"
+                            viewBox="0 0 20 15"
+                            className={`w-[15px] h-[11px] ${iconColorClass}`}
+                            fill="currentColor"
+                            aria-label="Wi-Fi connected"
+                          >
+                            <path d="M10 11.4a1.85 1.85 0 1 0 0 3.7 1.85 1.85 0 0 0 0-3.7Zm-3.6-2.1a5.2 5.2 0 0 1 7.2 0 .95.95 0 1 0 1.3-1.38 7.1 7.1 0 0 0-9.8 0 .95.95 0 1 0 1.3 1.38Zm-3.3-3.2a9.9 9.9 0 0 1 13.8 0 .95.95 0 1 0 1.33-1.35 11.8 11.8 0 0 0-16.46 0 .95.95 0 1 0 1.33 1.35Z" />
+                          </svg>
+                        )}
+                      </>
                     ) : (
                       <>
                         {cellular && (
@@ -2244,7 +2303,76 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                     )}
                     <div className="flex items-center" id="statusbar_battery">
                       <div className="relative flex items-center shrink-0">
-                        {/* Modern iOS Rounded Pill Battery Shell with Centered Percentage Inside */}
+                        {!isAndroid ? (
+                          <div
+                            className={`relative w-[36px] h-[15px] rounded-[4.5px] p-[1.5px] flex items-center justify-center overflow-hidden transition-all duration-300 ${
+                              battery.isCharging
+                                ? 'border-[1.4px] border-[#30D158]/95 bg-zinc-900/55'
+                                : battery.lowPowerMode
+                                  ? 'border-[1.4px] border-[#FFD60A]/90 bg-zinc-900/55'
+                                  : battery.batteryLevel <= 20
+                                    ? 'border-[1.4px] border-[#FF3B30]/95 bg-zinc-900/55'
+                                    : isLightStatusBar
+                                      ? 'border-[1.4px] border-zinc-800/75 bg-white/40'
+                                      : 'border-[1.4px] border-white/85 bg-black/35'
+                            }`}
+                          >
+                            <div className="absolute inset-[1.5px] rounded-[2.5px] overflow-hidden flex items-center">
+                              <div
+                                id="statusbar_battery_fill"
+                                className={`h-full rounded-[2px] transition-all duration-500 ${
+                                  battery.isCharging
+                                    ? 'bg-[#30D158]'
+                                    : battery.lowPowerMode
+                                      ? 'bg-[#FFD60A]'
+                                      : battery.batteryLevel <= 20
+                                        ? 'bg-[#FF3B30]'
+                                        : isLightStatusBar
+                                          ? 'bg-zinc-900'
+                                          : 'bg-white'
+                                }`}
+                                style={{ width: `${Math.max(0, Math.min(100, battery.batteryLevel))}%` }}
+                              />
+                            </div>
+                            <div className="absolute inset-0 z-10 flex items-center justify-center gap-[0.5px] pointer-events-none px-0.5">
+                              <span
+                                id="statusbar_battery_percent"
+                                className={`text-[8.5px] font-extrabold leading-none tracking-tight whitespace-nowrap tabular-nums ${
+                                  battery.batteryLevel >= 55
+                                    ? isLightStatusBar
+                                      ? 'text-white'
+                                      : 'text-zinc-950'
+                                    : isLightStatusBar
+                                      ? 'text-zinc-900'
+                                      : 'text-white'
+                                }`}
+                              >
+                                {battery.batteryLevel}%
+                              </span>
+                              {battery.isCharging && (
+                                <svg
+                                  id="statusbar_charging_bolt"
+                                  viewBox="0 0 12 16"
+                                  width="5.5"
+                                  height="7.5"
+                                  className={`w-[5.5px] h-[7.5px] shrink-0 ${
+                                    battery.batteryLevel >= 55
+                                      ? isLightStatusBar
+                                        ? 'text-white'
+                                        : 'text-zinc-950'
+                                      : isLightStatusBar
+                                        ? 'text-zinc-900'
+                                        : 'text-white'
+                                  }`}
+                                  fill="currentColor"
+                                  aria-label="Charging"
+                                >
+                                  <path d="M7.2 0.8L1.5 9.1h4.1l-0.8 6.1 5.7-8.3H6.4l0.8-6.1z" />
+                                </svg>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
                         <div
                           className={`relative w-[42px] h-[16px] rounded-full p-[1.5px] flex items-center justify-center overflow-hidden transition-all duration-300 ${
                             battery.isCharging
@@ -2304,6 +2432,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                             )}
                           </div>
                         </div>
+                        )}
                         {/* Positive Battery Terminal Nub */}
                         <div
                           className={`w-[2px] h-[5px] rounded-r-full ml-[1px] ${

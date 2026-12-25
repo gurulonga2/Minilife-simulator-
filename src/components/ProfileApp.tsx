@@ -40,6 +40,7 @@ import {
   readFoodoraMedicines,
 } from '../lib/foodora';
 import { getSimulatedTime } from '../lib/time';
+import { PhoneNumbersPanel } from './PhoneNumbersPanel';
 
 interface ProfileAppProps {
   systemTime: Date;
@@ -392,6 +393,11 @@ export const ProfileApp: React.FC<ProfileAppProps> = ({
                 : 'Buy Antibiotics on Foodora Health'}
             </button>
           )}
+        </div>
+
+        {/* Device Phone Numbers (Primary Nigerian + Optional Vnumbers Secondary) */}
+        <div className="rounded-2xl bg-zinc-900 border border-white/10 p-3.5">
+          <PhoneNumbersPanel setActiveApp={setActiveApp} title="Phone Numbers" />
         </div>
 
         {/* Quick App Links */}

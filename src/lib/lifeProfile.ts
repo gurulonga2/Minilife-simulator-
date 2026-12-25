@@ -17,6 +17,10 @@ import {
   writeFoodoraFridge,
   writeFoodoraMedicines,
 } from './foodora';
+import {
+  PHONE_NUMBERS_UPDATED_EVENT,
+  generateNigerianPhoneNumber,
+} from './phoneNumbers';
 
 export const LIFE_PROFILES_COLLECTION = 'life_profiles';
 export const LIFE_ACTIVE_EMAIL_KEY = 'life_active_email';
@@ -57,6 +61,10 @@ export interface LifeProfileData {
   activeTreatment: ActiveTreatment | null;
   createdAt: number;
   updatedAt: number;
+  // Assigned device phone numbers (max 2: primary Nigerian is undeletable, secondary is deletable)
+  primaryPhoneNumber?: string;
+  secondaryPhoneNumber?: string | null;
+  secondaryCountryName?: string | null;
   // Compact synced state stored inside the Firebase doc under this Gmail/iCloud
   fridgeItems: FoodoraFridgeItem[];
   medicineItems: FoodoraMedicineItem[];
@@ -356,6 +364,14 @@ function applyProfileIdentityToOs(profile: LifeProfileData): void {
     localStorage.setItem('ios_lastName', profile.lastName);
     localStorage.setItem('mail_user_email', profile.email);
     localStorage.setItem('mail_user_name', profile.fullName);
+    if (profile.primaryPhoneNumber) {
+      localStorage.setItem('device_primary_phone_v1', profile.primaryPhoneNumber);
+    }
+    if (profile.secondaryPhoneNumber) {
+      localStorage.setItem('device_secondary_phone_v1', profile.secondaryPhoneNumber);
+    } else {
+      localStorage.removeItem('device_secondary_phone_v1');
+    }
     const cache = readLocalAccountsCache();
     cache[normalizeEmailKey(profile.email)] = profile;
     writeLocalAccountsCache(cache);
@@ -363,6 +379,7 @@ function applyProfileIdentityToOs(profile: LifeProfileData): void {
     // ignore
   }
   window.dispatchEvent(new Event(LIFE_PROFILE_UPDATED_EVENT));
+  window.dispatchEvent(new Event(PHONE_NUMBERS_UPDATED_EVENT));
 }
 
 export function saveActiveProfileLocally(profile: LifeProfileData): void {
@@ -488,6 +505,9 @@ export async function registerLifeAccount(params: {
     age,
     passwordHash,
     passwordSalt: salt,
+    primaryPhoneNumber: generateNigerianPhoneNumber(),
+    secondaryPhoneNumber: null,
+    secondaryCountryName: null,
     hunger: 100,
     hungrySinceMs: null,
     hungryNotifiedForZero: false,
@@ -825,3 +845,73 @@ export function formatRemainingDuration(ms: number): string {
   const mins = totalMins % 60;
   return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
 }
+
+export function getDevicePhoneNumbers(): {
+  primary: string;
+  secondary: string | null;
+  secondaryCountry: string | null;
+  all: string[];
+} {
+  let active = readActiveLifeProfile();
+  let primary = active?.primaryPhoneNumber || localStorage.getItem('device_primary_phone_v1') || '';
+  if (!primary) {
+    primary = generateNigerianPhoneNumber();
+    try {
+      localStorage.setItem('device_primary_phone_v1', primary);
+    } catch {
+      // ignore
+    }
+    if (active) {
+      active = { ...active, primaryPhoneNumber: primary, updatedAt: getSimulatedTime() };
+      saveActiveProfileLocally(active);
+      scheduleSyncProfileToFirebase(1200);
+    }
+  }
+  const secondary =
+    active?.secondaryPhoneNumber || localStorage.getItem('device_secondary_phone_v1') || null;
+  const secondaryCountry = active?.secondaryCountryName || null;
+  const all = secondary ? [primary, secondary] : [primary];
+  return { primary, secondary, secondaryCountry, all };
+}
+
+export function setSecondaryDevicePhone(number: string, countryName: string): void {
+  try {
+    localStorage.setItem('device_secondary_phone_v1', number);
+  } catch {
+    // ignore
+  }
+  const active = readActiveLifeProfile();
+  if (active) {
+    const updated: LifeProfileData = {
+      ...active,
+      primaryPhoneNumber: active.primaryPhoneNumber || localStorage.getItem('device_primary_phone_v1') || generateNigerianPhoneNumber(),
+      secondaryPhoneNumber: number,
+      secondaryCountryName: countryName,
+      updatedAt: getSimulatedTime(),
+    };
+    saveActiveProfileLocally(updated);
+    scheduleSyncProfileToFirebase(600);
+  }
+  window.dispatchEvent(new Event(PHONE_NUMBERS_UPDATED_EVENT));
+}
+
+export function deleteSecondaryDevicePhone(): void {
+  try {
+    localStorage.removeItem('device_secondary_phone_v1');
+  } catch {
+    // ignore
+  }
+  const active = readActiveLifeProfile();
+  if (active) {
+    const updated: LifeProfileData = {
+      ...active,
+      secondaryPhoneNumber: null,
+      secondaryCountryName: null,
+      updatedAt: getSimulatedTime(),
+    };
+    saveActiveProfileLocally(updated);
+    scheduleSyncProfileToFirebase(600);
+  }
+  window.dispatchEvent(new Event(PHONE_NUMBERS_UPDATED_EVENT));
+}
+

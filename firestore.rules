@@ -61,6 +61,24 @@ service cloud.firestore {
         allow read, write: if true;
       }
     }
+    match /whatsapp_users/{phoneDigits} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
+    match /whatsapp_chats/{chatId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
+    match /whatsapp_messages/{msgId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
     match /{document=**} {
       allow read, write: if true;
     }
