@@ -2050,9 +2050,11 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                 ? '#060709'
                 : sideFinish.bezelBg,
             boxShadow: sideFinish.bezelShadow,
+            clipPath: `inset(0 round ${isSamsungZFold8 ? 16 : isIPhone18Pro ? 70 : isGenericAndroid ? 46 : isModernShell ? 62 : 60}px)`,
+            WebkitClipPath: `inset(0 round ${isSamsungZFold8 ? 16 : isIPhone18Pro ? 70 : isGenericAndroid ? 46 : isModernShell ? 62 : 60}px)`,
           }}
         >
-          {/* Screen Content Capsule — concentric border-radius & overflow clipping */}
+          {/* Screen Content Capsule — concentric border-radius & strict GPU corner clipping */}
           <div
             ref={screenContainerRef}
             id="iphone17_screen"
@@ -2072,6 +2074,11 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               transition: 'background 0.42s cubic-bezier(0.22, 1, 0.36, 1)',
               isolation: 'isolate',
               overflow: 'hidden',
+              borderRadius: `${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isModernShell ? 57 : 55}px`,
+              clipPath: `inset(0 round ${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isModernShell ? 57 : 55}px)`,
+              WebkitClipPath: `inset(0 round ${isSamsungZFold8 ? 12 : isIPhone18Pro ? 65 : isGenericAndroid ? 34 : isModernShell ? 57 : 55}px)`,
+              WebkitMaskImage: '-webkit-radial-gradient(white, black)',
+              transform: 'translateZ(0)',
             }}
           >
             {/* Samsung Z Fold 8 Fold/Unfold Black-Screen-Emerge Animation Overlay */}
@@ -3032,7 +3039,11 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             )}
 
             {/* Core Embedded Operating System Screen Area */}
-            <div className="flex-1 min-h-0 w-full h-full relative z-10 overflow-hidden rounded-[inherit] flex flex-col justify-between" id="active_app_viewport">
+            <div
+              className="flex-1 min-h-0 w-full h-full relative z-10 overflow-hidden rounded-[inherit] flex flex-col justify-between"
+              id="active_app_viewport"
+              style={{ borderRadius: 'inherit' }}
+            >
               {children}
             </div>
 

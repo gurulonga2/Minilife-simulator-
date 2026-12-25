@@ -41,6 +41,14 @@ import {
 } from '../lib/foodora';
 import { getSimulatedTime } from '../lib/time';
 import { PhoneNumbersPanel } from './PhoneNumbersPanel';
+import {
+  subscribeToMyHavenstoneResidenceByEmail,
+} from '../lib/havenstone';
+import {
+  SharedResidenceEntry,
+  setProfileHotelLodging,
+  setProfileSharedResidences,
+} from '../lib/lifeProfile';
 
 interface ProfileAppProps {
   systemTime: Date;
@@ -83,17 +91,36 @@ export const ProfileApp: React.FC<ProfileAppProps> = ({
     };
   }, []);
 
+  const [sharedResidences, setSharedResidences] = useState<SharedResidenceEntry[]>(
+    () => readActiveLifeProfile()?.sharedResidences || []
+  );
+
   useEffect(() => {
     let active = true;
     if (!profile?.email) {
       setAvatarUrl(null);
+      setSharedResidences([]);
       return;
     }
     void loadProfileAvatar(profile.email).then((url) => {
       if (active) setAvatarUrl(url);
     });
+    const unsubRes = subscribeToMyHavenstoneResidenceByEmail(profile.email, ({ currentHotelLodging, sharedResidences: nextShared }) => {
+      if (!active) return;
+      setSharedResidences(nextShared);
+      const curr = readActiveLifeProfile();
+      if (curr) {
+        if ((curr.currentHotelLodging || null) !== currentHotelLodging) {
+          setProfileHotelLodging(currentHotelLodging);
+        }
+        if (JSON.stringify(curr.sharedResidences || []) !== JSON.stringify(nextShared)) {
+          setProfileSharedResidences(nextShared);
+        }
+      }
+    });
     return () => {
       active = false;
+      unsubRes();
     };
   }, [profile?.email]);
 
@@ -263,6 +290,11 @@ export const ProfileApp: React.FC<ProfileAppProps> = ({
                 {profile.currentHotelLodging}
               </p>
             )}
+            {sharedResidences.map((r) => (
+              <p key={r.id} className="text-[10.5px] text-[#d5c392] font-semibold mt-0.5 truncate">
+                {r.text}
+              </p>
+            ))}
           </div>
         </div>
       </div>

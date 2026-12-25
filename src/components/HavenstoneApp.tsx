@@ -34,6 +34,7 @@ import {
   HavenstonePortfolioItem,
   HavenstoneThemeId,
   HavenstoneUser,
+  addSharedResidenceToUser,
   checkHavenstoneHotelLifecycle,
   ensureHavenstoneUserForActiveProfile,
   finalizeHavenstonePayment,
@@ -44,6 +45,7 @@ import {
   getSavedHavenstoneThemeId,
   lookupHavenstoneUserByProfileNumber,
   readHavenstoneCheckoutSession,
+  removeSharedResidenceFromUser,
   saveHavenstoneCheckoutSession,
   subscribeToHavenstoneListings,
   subscribeToMyHavenstoneBookings,
@@ -399,6 +401,13 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
         { profileNumber: occFound.profileNumber, fullName: occFound.fullName },
       ];
       await updatePortfolioOccupants(item.id, next);
+      await addSharedResidenceToUser(occFound.profileNumber, {
+        id: item.id,
+        type: 'house',
+        text: `Living with ${item.ownerName}`,
+        ownerProfileNumber: item.ownerProfileNumber,
+        ownerName: item.ownerName,
+      });
       setOccInput('');
       setOccFound(null);
       setAddingOccItemId(null);
@@ -415,6 +424,7 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
     try {
       const next = item.occupants.filter((o) => o.profileNumber !== profileNum);
       await updatePortfolioOccupants(item.id, next);
+      await removeSharedResidenceFromUser(profileNum, item.id);
       showNotice('ok', 'Occupant removed.');
     } catch {
       showNotice('err', 'Failed to remove occupant.');
@@ -982,6 +992,11 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
                   {user.currentHotelLodging}
                 </p>
               )}
+              {(user.sharedResidences || []).map((r) => (
+                <p key={r.id} className="text-xs font-semibold pt-0.5" style={{ color: theme.accent }}>
+                  {r.text}
+                </p>
+              ))}
             </div>
 
             {/* Theme Picker */}

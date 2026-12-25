@@ -41,6 +41,14 @@ export interface ActiveTreatment {
   endsAtMs: number;
 }
 
+export interface SharedResidenceEntry {
+  id: string;
+  type: 'hotel' | 'apartment' | 'house';
+  text: string;
+  ownerProfileNumber: string;
+  ownerName: string;
+}
+
 export interface LifeProfileData {
   email: string;
   platform: 'android' | 'ios';
@@ -66,8 +74,9 @@ export interface LifeProfileData {
   secondaryPhoneNumber?: string | null;
   secondaryCountryName?: string | null;
   secondaryPhonesByDevice?: Record<string, { number: string; countryName: string | null }>;
-  // Active Havenstone hotel lodging status
+  // Active Havenstone hotel lodging & shared residences (added by another user)
   currentHotelLodging?: string | null;
+  sharedResidences?: SharedResidenceEntry[];
   // Compact synced state stored inside the Firebase doc under this Gmail/iCloud
   fridgeItems: FoodoraFridgeItem[];
   medicineItems: FoodoraMedicineItem[];
@@ -1027,6 +1036,19 @@ export function setProfileHotelLodging(hotelName: string | null): void {
   const updated: LifeProfileData = {
     ...active,
     currentHotelLodging: hotelName ? hotelName.trim() : null,
+    updatedAt: getSimulatedTime(),
+  };
+  saveActiveProfileLocally(updated);
+  scheduleSyncProfileToFirebase(800);
+}
+
+export function setProfileSharedResidences(entries: SharedResidenceEntry[]): void {
+  const active = readActiveLifeProfile();
+  if (!active) return;
+  const safe = Array.isArray(entries) ? entries : [];
+  const updated: LifeProfileData = {
+    ...active,
+    sharedResidences: safe,
     updatedAt: getSimulatedTime(),
   };
   saveActiveProfileLocally(updated);

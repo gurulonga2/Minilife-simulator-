@@ -16,8 +16,10 @@ import { auth, db } from './firebase';
 import { getSimulatedTime } from './time';
 import { pushSystemNotification } from './notifications';
 import {
+  SharedResidenceEntry,
   readActiveLifeProfile,
   setProfileHotelLodging,
+  setProfileSharedResidences,
 } from './lifeProfile';
 
 export const HAVENSTONE_LISTINGS_COLLECTION = 'havenstone_listings';
@@ -97,6 +99,7 @@ export interface HavenstoneUser {
   fullName: string;
   theme?: HavenstoneThemeId;
   currentHotelLodging?: string | null;
+  sharedResidences?: SharedResidenceEntry[];
   createdAt: number;
   updatedAt: number;
 }
@@ -368,9 +371,16 @@ export async function ensureHavenstoneUserForActiveProfile(): Promise<Havenstone
       try {
         localStorage.setItem(HAVENSTONE_PROFILE_NUM_KEY, existing.profileNumber);
       } catch {}
-      // Keep lifeProfile lodging status in sync
+      // Keep lifeProfile lodging & shared residences in sync
       if (existing.currentHotelLodging !== undefined && existing.currentHotelLodging !== life.currentHotelLodging) {
         setProfileHotelLodging(existing.currentHotelLodging || null);
+      }
+      if (Array.isArray(existing.sharedResidences)) {
+        const prevJson = JSON.stringify(life.sharedResidences || []);
+        const nextJson = JSON.stringify(existing.sharedResidences);
+        if (prevJson !== nextJson) {
+          setProfileSharedResidences(existing.sharedResidences);
+        }
       }
       return existing;
     }
@@ -395,6 +405,7 @@ export async function ensureHavenstoneUserForActiveProfile(): Promise<Havenstone
     fullName: life.fullName || `${life.firstName} ${life.lastName}`.trim() || emailLower,
     theme: getSavedHavenstoneThemeId(),
     currentHotelLodging: life.currentHotelLodging || null,
+    sharedResidences: Array.isArray(life.sharedResidences) ? life.sharedResidences : [],
     createdAt: now,
     updatedAt: now,
   };
@@ -433,6 +444,77 @@ export async function updateHavenstoneUserTheme(profileNumber: string, theme: Ha
   } catch (err) {
     logHsWarn('update-theme', `${HAVENSTONE_USERS_COLLECTION}/${profileNumber}`, err);
   }
+}
+
+export async function addSharedResidenceToUser(
+  profileNumber: string,
+  entry: SharedResidenceEntry
+): Promise<void> {
+  const digits = profileNumber.replace(/\D/g, '').trim();
+  if (digits.length !== 9) return;
+  try {
+    const ref = doc(db, HAVENSTONE_USERS_COLLECTION, digits);
+    const snap = await getDoc(ref);
+    const existing = snap.exists() ? ((snap.data() as HavenstoneUser).sharedResidences || []) : [];
+    const next = [...existing.filter((e) => e.id !== entry.id), entry];
+    await setDoc(
+      ref,
+      { sharedResidences: next, updatedAt: getSimulatedTime() },
+      { merge: true }
+    );
+  } catch (err) {
+    logHsWarn('add-shared-residence', `${HAVENSTONE_USERS_COLLECTION}/${digits}`, err);
+  }
+}
+
+export async function removeSharedResidenceFromUser(
+  profileNumber: string,
+  entryId: string
+): Promise<void> {
+  const digits = profileNumber.replace(/\D/g, '').trim();
+  if (digits.length !== 9) return;
+  try {
+    const ref = doc(db, HAVENSTONE_USERS_COLLECTION, digits);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    const existing = (snap.data() as HavenstoneUser).sharedResidences || [];
+    const next = existing.filter((e) => e.id !== entryId);
+    if (next.length === existing.length) return;
+    await setDoc(
+      ref,
+      { sharedResidences: next, updatedAt: getSimulatedTime() },
+      { merge: true }
+    );
+  } catch (err) {
+    logHsWarn('remove-shared-residence', `${HAVENSTONE_USERS_COLLECTION}/${digits}`, err);
+  }
+}
+
+export function subscribeToMyHavenstoneResidenceByEmail(
+  email: string,
+  cb: (data: { currentHotelLodging: string | null; sharedResidences: SharedResidenceEntry[] }) => void
+): () => void {
+  const emailLower = (email || '').trim().toLowerCase();
+  if (!emailLower) return () => {};
+  const q = query(
+    collection(db, HAVENSTONE_USERS_COLLECTION),
+    where('email', '==', emailLower),
+    limit(1)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (snap.empty) return;
+      const u = snap.docs[0].data() as HavenstoneUser;
+      const lodging = u.currentHotelLodging || null;
+      const shared = Array.isArray(u.sharedResidences) ? u.sharedResidences : [];
+      try {
+        localStorage.setItem(HAVENSTONE_PROFILE_NUM_KEY, u.profileNumber);
+      } catch {}
+      cb({ currentHotelLodging: lodging, sharedResidences: shared });
+    },
+    (err) => logHsWarn('sub-residence', HAVENSTONE_USERS_COLLECTION, err)
+  );
 }
 
 // ============================================================
@@ -565,7 +647,20 @@ function markTxConsumed(txId: string): void {
 }
 
 /**
+ * Returns the active Havenstone checkout session if `acct` matches its generated GT Bank account number.
+ */
+export function isHavenstoneActiveAccountNumber(acct: string): HavenstoneCheckoutSession | null {
+  const cleaned = String(acct || '').replace(/\D/g, '').trim();
+  if (cleaned.length !== 10) return null;
+  const session = readHavenstoneCheckoutSession();
+  if (!session) return null;
+  const target = String(session.gtbAccountNumber || '').replace(/\D/g, '').trim();
+  return target && target === cleaned ? session : null;
+}
+
+/**
  * Finds an unconsumed MoniPay outbound transfer matching Havenstone PLC / GTB Bank / account number & exact amount.
+ * Note: MoniPay persists outbound transfers with `type: 'outbound'`, `txType: 'Send'`, positive `amount`, and `accountNo`.
  */
 export function findMatchingHavenstoneMoniPayTx(session: HavenstoneCheckoutSession): string | null {
   try {
@@ -578,15 +673,25 @@ export function findMatchingHavenstoneMoniPayTx(session: HavenstoneCheckoutSessi
 
     for (const tx of list) {
       if (!tx || !tx.id || consumed.has(String(tx.id))) continue;
+      if (tx.refId && consumed.has(String(tx.refId))) continue;
       const amt = Number(tx.amount);
-      if (!Number.isFinite(amt) || amt >= 0) continue; // must be outbound debit
+      if (!Number.isFinite(amt) || amt === 0) continue;
+      const isOutbound =
+        tx.type === 'outbound' ||
+        tx.txType === 'Send' ||
+        tx.txType === 'Withdrawal' ||
+        amt < 0;
+      if (!isOutbound) continue;
       const absAmt = Math.round(Math.abs(amt));
       if (absAmt < targetAmt - 1 || absAmt > targetAmt + 10) continue;
 
-      const hay = `${tx.accountNumber || ''} ${tx.recipientAccount || ''} ${tx.recipientName || ''} ${tx.title || ''} ${tx.subtitle || ''} ${tx.bankName || ''}`.toLowerCase();
-      const acctMatch = targetAcct && hay.includes(targetAcct);
-      const nameOrBankMatch = hay.includes('havenstone') || (hay.includes('gtb') || hay.includes('guaranty'));
-      if (acctMatch || nameOrBankMatch) {
+      const txAcctDigits = String(
+        tx.accountNo || tx.accountNumber || tx.recipientAccount || ''
+      ).replace(/\D/g, '');
+      const hay = `${tx.accountNo || ''} ${tx.accountNumber || ''} ${tx.recipientAccount || ''} ${tx.receiverName || ''} ${tx.recipientName || ''} ${tx.title || ''} ${tx.subtitle || ''} ${tx.bankName || ''}`.toLowerCase();
+      const acctMatch = targetAcct && (txAcctDigits === targetAcct || hay.includes(targetAcct));
+      const nameMatch = hay.includes('havenstone');
+      if (acctMatch || nameMatch) {
         return String(tx.id);
       }
     }
@@ -648,7 +753,7 @@ export async function finalizeHavenstonePayment(
         }
       } catch {}
 
-      // Update user lodging status in cloud & main Profile
+      // Update owner lodging status in cloud & main Profile
       const lodgingText = `Currently lodged in a hotel (${session.listingName})`;
       await setDoc(
         doc(db, HAVENSTONE_USERS_COLLECTION, user.profileNumber),
@@ -656,6 +761,19 @@ export async function finalizeHavenstonePayment(
         { merge: true }
       );
       setProfileHotelLodging(lodgingText);
+
+      // Update each added guest's profile status -> "Lodging with (owner name)"
+      for (const g of session.extraGuests || []) {
+        if (g.profileNumber && g.profileNumber !== user.profileNumber) {
+          await addSharedResidenceToUser(g.profileNumber, {
+            id: bookingId,
+            type: 'hotel',
+            text: `Lodging with ${user.fullName}`,
+            ownerProfileNumber: user.profileNumber,
+            ownerName: user.fullName,
+          });
+        }
+      }
 
       const expStr = new Date(expiresAt).toLocaleString([], {
         month: 'short',
@@ -689,6 +807,19 @@ export async function finalizeHavenstonePayment(
         updatedAt: now,
       };
       await setDoc(doc(db, HAVENSTONE_BOOKINGS_COLLECTION, bookingId), booking);
+
+      // Update each added occupant's profile status -> "Staying at (owner name)'s place"
+      for (const g of session.extraGuests || []) {
+        if (g.profileNumber && g.profileNumber !== user.profileNumber) {
+          await addSharedResidenceToUser(g.profileNumber, {
+            id: bookingId,
+            type: 'apartment',
+            text: `Staying at ${user.fullName}'s place`,
+            ownerProfileNumber: user.profileNumber,
+            ownerName: user.fullName,
+          });
+        }
+      }
 
       sendHavenstoneMail(
         `Apartment Lease Confirmed — ${session.listingName}`,
@@ -739,6 +870,12 @@ export async function terminateHavenstoneBooking(booking: HavenstoneBooking): Pr
     status: 'terminated',
     updatedAt: now,
   });
+  // Clear shared residence status on all added guests / occupants
+  for (const g of booking.guests || []) {
+    if (g.profileNumber && g.profileNumber !== booking.ownerProfileNumber) {
+      await removeSharedResidenceFromUser(g.profileNumber, booking.id);
+    }
+  }
   if (booking.category === 'hotel') {
     try {
       await updateDoc(doc(db, HAVENSTONE_LISTINGS_COLLECTION, booking.listingId), {
@@ -820,6 +957,12 @@ export async function checkHavenstoneHotelLifecycle(): Promise<void> {
           { merge: true }
         );
         setProfileHotelLodging(null);
+        // Clear shared lodging status on all added guests
+        for (const g of b.guests || []) {
+          if (g.profileNumber && g.profileNumber !== b.ownerProfileNumber) {
+            await removeSharedResidenceFromUser(g.profileNumber, b.id);
+          }
+        }
         sendHavenstoneMail(
           `Check-Out Complete — ${b.listingName}`,
           'Your hotel stay time elapsed and you have been checked out.',

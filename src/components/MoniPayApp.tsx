@@ -49,6 +49,10 @@ import {
   isVnumbersActiveAccountNumber,
 } from '../lib/phoneNumbers';
 import { setSecondaryDevicePhone } from '../lib/lifeProfile';
+import {
+  HAVENSTONE_ACCOUNT_NAME,
+  isHavenstoneActiveAccountNumber,
+} from '../lib/havenstone';
 import { BuyBtcModal } from './BuyBtcModal';
 import { creditBtcgoFromPurchase } from '../lib/buyBtc';
 
@@ -691,6 +695,20 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
             setIsRecipientLocked(true);
             setIsResolvingAccount(false);
           }, 350);
+          return () => clearTimeout(timer);
+        }
+        const hsSession = isHavenstoneActiveAccountNumber(cleaned);
+        if (hsSession) {
+          setIsResolvingAccount(true);
+          const timer = setTimeout(() => {
+            setResolvedName(HAVENSTONE_ACCOUNT_NAME);
+            setCustomRecipientName(HAVENSTONE_ACCOUNT_NAME);
+            setResolvedBankLabel('GT Bank');
+            setTransferBank('Guaranty Trust Bank');
+            setCustomTransferBank('GT Bank');
+            setIsRecipientLocked(true);
+            setIsResolvingAccount(false);
+          }, 280);
           return () => clearTimeout(timer);
         }
       } catch {
