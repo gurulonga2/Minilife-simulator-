@@ -12,6 +12,7 @@ import { useHardwareState } from '../lib/hardware';
 import { DEVICE_SMS_UPDATED_EVENT, getUnreadSmsCount } from '../lib/smsInbox';
 import {
   WA_ICONS_UPDATED_EVENT,
+  checkWaPlusLifecycle,
   getSelectedWaIconId,
   getWaCustomIcon,
   isWaPlusActiveLocally,
@@ -111,12 +112,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
       const phone = getActiveWaPhone();
       setWaIconId(isWaPlusActiveLocally(phone) ? getSelectedWaIconId() : 'classic');
     };
-    syncWaIcon();
+    const runLifecycle = () => {
+      const phone = getActiveWaPhone();
+      if (phone) {
+        void checkWaPlusLifecycle(phone).then(syncWaIcon);
+      } else {
+        syncWaIcon();
+      }
+    };
+    runLifecycle();
+    const timer = window.setInterval(runLifecycle, 30000);
     window.addEventListener(WA_ICONS_UPDATED_EVENT, syncWaIcon);
     window.addEventListener('storage', syncWaIcon);
+    window.addEventListener(SIMULATED_TIME_OFFSET_EVENT, runLifecycle);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener(WA_ICONS_UPDATED_EVENT, syncWaIcon);
       window.removeEventListener('storage', syncWaIcon);
+      window.removeEventListener(SIMULATED_TIME_OFFSET_EVENT, runLifecycle);
     };
   }, []);
 

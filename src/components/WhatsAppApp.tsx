@@ -6,21 +6,28 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  Copy,
   Crown,
   Download,
   Eye,
   FileText,
+  Forward,
   Heart,
   Image as ImageIcon,
   LogOut,
   MessageSquare,
   MessageSquarePlus,
+  Mic,
   MoreVertical,
   Palette,
   Paperclip,
+  Pause,
+  Pencil,
   Phone,
+  Play,
   Plus,
   RefreshCw,
+  Reply,
   Search,
   Send,
   Settings,
@@ -35,12 +42,13 @@ import {
   X,
   CalendarPlus,
   CircleDot,
+  Ban,
 } from 'lucide-react';
 import { COUNTRY_PHONE_LIST, normalizePhoneDigits } from '../lib/phoneNumbers';
 import { getDevicePhoneNumbers } from '../lib/lifeProfile';
 import { deliverWhatsappVerificationSms } from '../lib/smsInbox';
 import { compressImageFileToDataUrl } from '../lib/facebookDb';
-import { getSimulatedTime } from '../lib/time';
+import { getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from '../lib/time';
 import {
   MAX_WA_STATUSES_PER_USER,
   WA_EVENT,
@@ -48,14 +56,19 @@ import {
   WhatsappContact,
   WhatsappMessage,
   WhatsappOnboardingDraft,
+  WhatsappSharedContactCard,
   WhatsappStatus,
   WhatsappUser,
   buildWaChatId,
+  deleteWaMessageForEveryone,
+  deleteWaMessageForMe,
   deleteWaStatus,
+  editWaMessage,
   findWaUserByPhone,
   formatLastSeen,
   formatStatusRelativeTime,
   getActiveWaPhone,
+  isUserActuallyOnline,
   markWaMessagesRead,
   markWaStatusViewed,
   postWaStatus,
@@ -79,9 +92,12 @@ import {
   WA_CUSTOM_ICONS,
   WA_ICONS_UPDATED_EVENT,
   WA_PLUS_PRICE_NGN,
+  checkWaPlusLifecycle,
   getSelectedWaBubbleId,
   getSelectedWaIconId,
   getWaBubbleTheme,
+  getWaPlusMeta,
+  getWaPlusStatus,
   isWaPlusActiveLocally,
   purchaseWaPlusSubscription,
   setSelectedWaBubbleId,
@@ -120,13 +136,15 @@ const PRIVACY_CONTENT = `WhatsApp Privacy Policy
 When you register for WhatsApp, we store your verified phone number, display name, profile photo (if added), presence settings, and About status so contacts can recognize and message you.
 
 2. Messages, Media & Contacts
-Your chats, photos, files, and statuses are synced securely to the cloud using your phone number. Contacts you save remain local to your account and help display familiar names inside chats.
+Your chats, photos, voice notes, files, and statuses are synced securely to the cloud using your phone number. Contacts you save remain local to your account and help display familiar names inside chats.
 
 3. Safety & Control
 Never share your 6-digit SMS verification code with anyone. You can toggle online visibility, read receipts, or log out at any time inside Settings.`;
 
+// 15 vibrant status background colors
 const STATUS_BG_COLORS = [
   '#0f766e',
+  '#b5b41e',
   '#1d4ed8',
   '#6d28d9',
   '#be123c',
@@ -134,6 +152,21 @@ const STATUS_BG_COLORS = [
   '#15803d',
   '#18181b',
   '#0e7490',
+  '#7e22ce',
+  '#9f1239',
+  '#3f6212',
+  '#1e3a8a',
+  '#92400e',
+  '#334155',
+];
+
+const STATUS_FONTS: Array<{ id: string; label: string; className: string }> = [
+  { id: 'sans', label: 'Classic', className: 'font-sans font-bold' },
+  { id: 'serif', label: 'Serif', className: 'font-serif font-semibold' },
+  { id: 'mono', label: 'Typewriter', className: 'font-mono font-semibold' },
+  { id: 'italic', label: 'Italic', className: 'font-serif italic font-bold' },
+  { id: 'impact', label: 'Bold Caps', className: 'font-sans font-black uppercase tracking-wider' },
+  { id: 'light', label: 'Minimal', className: 'font-sans font-light tracking-wide' },
 ];
 
 const QUICK_EMOJIS = [
@@ -146,13 +179,24 @@ const QUICK_EMOJIS = [
   '✅', '❌', '⚠️', '🎵', '📸', '🍔', '🍕', '☕',
 ];
 
-const MAX_FILE_BYTES = 550 * 1024; // ~550KB raw (~730KB base64) to stay safely under Firestore 1MB limit
+const MAX_FILE_BYTES = 550 * 1024;
 
 function formatFileSize(bytes?: number): string {
   if (!bytes || bytes <= 0) return 'Document';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatDurationSec(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function getStatusFontClass(fontId?: string): string {
+  return STATUS_FONTS.find((f) => f.id === fontId)?.className || STATUS_FONTS[0].className;
 }
 
 function VerifiedBadge({ className = 'w-4 h-4' }: { className?: string }) {
@@ -217,6 +261,111 @@ function WaAvatar({
   return inner;
 }
 
+function VoiceNotePlayer({
+  src,
+  durationSec = 0,
+  isMine,
+}: {
+  src: string;
+  durationSec?: number;
+  isMine: boolean;
+}) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [curTime, setCurTime] = useState(0);
+  const [totalDur, setTotalDur] = useState(durationSec || 0);
+
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a) return;
+    const onTime = () => {
+      setCurTime(a.currentTime || 0);
+      if (a.duration && Number.isFinite(a.duration)) {
+        setTotalDur(a.duration);
+        setProgress(Math.min(100, (a.currentTime / a.duration) * 100));
+      }
+    };
+    const onEnded = () => {
+      setPlaying(false);
+      setProgress(0);
+      setCurTime(0);
+    };
+    const onLoaded = () => {
+      if (a.duration && Number.isFinite(a.duration)) setTotalDur(a.duration);
+    };
+    a.addEventListener('timeupdate', onTime);
+    a.addEventListener('ended', onEnded);
+    a.addEventListener('loadedmetadata', onLoaded);
+    return () => {
+      a.removeEventListener('timeupdate', onTime);
+      a.removeEventListener('ended', onEnded);
+      a.removeEventListener('loadedmetadata', onLoaded);
+    };
+  }, []);
+
+  const togglePlay = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const a = audioRef.current;
+    if (!a) return;
+    if (playing) {
+      a.pause();
+      setPlaying(false);
+    } else {
+      try {
+        await a.play();
+        setPlaying(true);
+      } catch {
+        setPlaying(false);
+      }
+    }
+  };
+
+  const bars = [26, 48, 72, 40, 88, 62, 34, 78, 95, 52, 68, 38, 82, 46, 60, 32, 74, 44];
+
+  return (
+    <div className="flex items-center gap-2.5 px-1 py-1 min-w-[195px]">
+      <audio ref={audioRef} src={src} preload="metadata" />
+      <button
+        type="button"
+        onClick={togglePlay}
+        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition ${
+          isMine ? 'bg-white/20 text-white' : 'bg-[#25d366]/20 text-[#25d366]'
+        }`}
+      >
+        {playing ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+      </button>
+      <div className="flex-1 flex flex-col gap-1">
+        <div className="flex items-center gap-[2px] h-6">
+          {bars.map((h, i) => {
+            const pct = (i / bars.length) * 100;
+            const active = pct <= progress;
+            return (
+              <span
+                key={i}
+                className="flex-1 rounded-full transition-colors"
+                style={{
+                  height: `${h}%`,
+                  backgroundColor: active
+                    ? isMine
+                      ? '#ffffff'
+                      : '#25d366'
+                    : isMine
+                      ? 'rgba(255,255,255,0.32)'
+                      : 'rgba(255,255,255,0.22)',
+                }}
+              />
+            );
+          })}
+        </div>
+        <span className="text-[10px] text-white/70 tabular-nums">
+          {playing ? formatDurationSec(curTime) : formatDurationSec(totalDur || durationSec)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   const [activePhone, setActivePhone] = useState<string | null>(() => getActiveWaPhone());
   const [draft, setDraft] = useState<WhatsappOnboardingDraft>(() => readWaOnboardingDraft());
@@ -244,9 +393,12 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   );
   const [chatSearch, setChatSearch] = useState('');
   const [showMenu, setShowMenu] = useState(false);
+  const [presenceNowUtc, setPresenceNowUtc] = useState(() => Date.now());
 
   // Sub-screens
-  const [screen, setScreen] = useState<'main' | 'new_chat' | 'new_contact' | 'chat' | 'settings'>('main');
+  const [screen, setScreen] = useState<
+    'main' | 'new_chat' | 'new_contact' | 'chat' | 'contact_info' | 'send_to' | 'settings'
+  >('main');
   const [peerPhoneDigits, setPeerPhoneDigits] = useState<string | null>(null);
   const [peerUser, setPeerUser] = useState<WhatsappUser | null>(null);
   const [messages, setMessages] = useState<WhatsappMessage[]>([]);
@@ -258,6 +410,39 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const chatPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const chatFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Message selection, reply, edit, delete, forward & slide-right gesture
+  const [selectedMsg, setSelectedMsg] = useState<WhatsappMessage | null>(null);
+  const [msgMenuOpen, setMsgMenuOpen] = useState(false);
+  const [deleteDialogMsg, setDeleteDialogMsg] = useState<WhatsappMessage | null>(null);
+  const [replyingToMsg, setReplyingToMsg] = useState<WhatsappMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<WhatsappMessage | null>(null);
+  const [swipeState, setSwipeState] = useState<{ msgId: string; dx: number } | null>(null);
+  const swipeStartRef = useRef<{ msgId: string; x: number; y: number } | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Send-to picker mode (for forwarding a message OR sharing a contact card!)
+  const [sendToMode, setSendToMode] = useState<
+    | { kind: 'forward'; message: WhatsappMessage }
+    | { kind: 'share_contact'; contact: WhatsappSharedContactCard }
+    | null
+  >(null);
+  const [sendToSearch, setSendToSearch] = useState('');
+
+  // Contact Info screen states
+  const [contactMenuOpen, setContactMenuOpen] = useState(false);
+  const [editNicknameOpen, setEditNicknameOpen] = useState(false);
+  const [nicknameDraft, setNicknameDraft] = useState('');
+
+  // Voice Note recording states
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [voiceRecSeconds, setVoiceRecSeconds] = useState(0);
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voiceChunksRef = useRef<BlobPart[]>([]);
+  const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const voiceCancelRef = useRef(false);
+  const voiceDurationRef = useRef(0);
 
   // Add chat / search state
   const [addChatSearch, setAddChatSearch] = useState('');
@@ -276,20 +461,25 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   // Statuses UI state
   const [statusComposerMode, setStatusComposerMode] = useState<'text' | 'photo' | null>(null);
   const [statusTextDraft, setStatusTextDraft] = useState('');
-  const [statusBgColor, setStatusBgColor] = useState(STATUS_BG_COLORS[0]);
+  const [statusBgColor, setStatusBgColor] = useState(STATUS_BG_COLORS[1]);
+  const [statusFontId, setStatusFontId] = useState(STATUS_FONTS[0].id);
+  const [showBgStrip, setShowBgStrip] = useState(false);
   const [statusPhotoDraft, setStatusPhotoDraft] = useState<string | null>(null);
   const [statusCaptionDraft, setStatusCaptionDraft] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusPosting, setStatusPosting] = useState(false);
   const statusPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Fullscreen Status viewer state
+  // Fullscreen Status viewer state (+ HOLD TO PAUSE!)
   const [viewingOwnerPhone, setViewingOwnerPhone] = useState<string | null>(null);
   const [viewingIndex, setViewingIndex] = useState(0);
   const [viewersSheetOpen, setViewersSheetOpen] = useState(false);
   const [statusReplyText, setStatusReplyText] = useState('');
   const [statusReplyFeedback, setStatusReplyFeedback] = useState<string | null>(null);
   const [viewerProgress, setViewerProgress] = useState(0);
+  const [isStatusHeldPaused, setIsStatusHeldPaused] = useState(false);
+  const holdStartedAtRef = useRef<number>(0);
+  const progressRef = useRef<number>(0);
 
   // Settings edit & Plus
   const [editName, setEditName] = useState('');
@@ -299,11 +489,14 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   const [selectedIconId, setSelectedIconId] = useState<string>(() => getSelectedWaIconId());
   const [plusConfirmOpen, setPlusConfirmOpen] = useState(false);
   const [plusProcessing, setPlusProcessing] = useState(false);
-  const [localPlusActive, setLocalPlusActive] = useState<boolean>(() => isWaPlusActiveLocally(activePhone));
+  const [plusState, setPlusState] = useState<'none' | 'active' | 'grace' | 'expired'>(() =>
+    getWaPlusStatus(activePhone)
+  );
   const avatarFileRef = useRef<HTMLInputElement | null>(null);
   const settingsAvatarRef = useRef<HTMLInputElement | null>(null);
 
-  const isPlusActive = Boolean(me?.plusActive || me?.isVerified || localPlusActive);
+  const plusMeta = useMemo(() => getWaPlusMeta(activePhone), [activePhone, plusState]);
+  const isPlusActive = plusState === 'active' || plusState === 'grace';
   const bubbleTheme = useMemo(() => getWaBubbleTheme(selectedBubbleId), [selectedBubbleId]);
 
   const updateDraft = (patch: Partial<WhatsappOnboardingDraft>) => {
@@ -314,44 +507,75 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
     });
   };
 
-  // Sync WA events & Plus theme changes
+  // Sync WA events, Plus lifecycle, and simulated clock jumps
   useEffect(() => {
     const sync = () => {
       const ph = getActiveWaPhone();
       setActivePhone(ph);
       if (ph) {
         setContacts(readWaContacts(ph));
-        setLocalPlusActive(isWaPlusActiveLocally(ph));
+        setPlusState(getWaPlusStatus(ph));
       }
       setSelectedBubbleId(getSelectedWaBubbleId());
       setSelectedIconId(getSelectedWaIconId());
     };
+    const runPlusCheck = () => {
+      const ph = getActiveWaPhone();
+      if (ph) {
+        void checkWaPlusLifecycle(ph, me?.name).then((st) => setPlusState(st));
+      }
+    };
+    runPlusCheck();
+    const t = window.setInterval(runPlusCheck, 20000);
     window.addEventListener(WA_EVENT, sync);
     window.addEventListener(WA_ICONS_UPDATED_EVENT, sync);
+    window.addEventListener(SIMULATED_TIME_OFFSET_EVENT, runPlusCheck);
     return () => {
+      window.clearInterval(t);
       window.removeEventListener(WA_EVENT, sync);
       window.removeEventListener(WA_ICONS_UPDATED_EVENT, sync);
+      window.removeEventListener(SIMULATED_TIME_OFFSET_EVENT, runPlusCheck);
     };
-  }, []);
+  }, [me?.name]);
 
-  // Online / Last seen presence tracking
+  // Real-time online / last seen heartbeat (every 25s + instant hide/unload offline)
   useEffect(() => {
     if (!activePhone) return;
-    void setWaPresence(activePhone, true);
+    const goOnline = () => void setWaPresence(activePhone, true);
+    const goOffline = () => void setWaPresence(activePhone, false);
+
+    goOnline();
+    const hb = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        goOnline();
+      }
+    }, 25000);
+    const tickClock = window.setInterval(() => setPresenceNowUtc(Date.now()), 10000);
+
     const onVis = () => {
-      void setWaPresence(activePhone, document.visibilityState === 'visible');
-    };
-    const onUnload = () => {
-      void setWaPresence(activePhone, false);
+      if (document.visibilityState === 'visible') goOnline();
+      else goOffline();
     };
     document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', goOffline);
+    window.addEventListener('beforeunload', goOffline);
     return () => {
+      window.clearInterval(hb);
+      window.clearInterval(tickClock);
       document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('beforeunload', onUnload);
-      void setWaPresence(activePhone, false);
+      window.removeEventListener('pagehide', goOffline);
+      window.removeEventListener('beforeunload', goOffline);
+      goOffline();
     };
   }, [activePhone]);
+
+  // Clean up voice recorder on unmount
+  useEffect(() => {
+    return () => {
+      if (voiceTimerRef.current) clearInterval(voiceTimerRef.current);
+      if (voiceStreamRef.current) voiceStreamRef.current.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   // Live Firestore subscriptions when logged in
   useEffect(() => {
@@ -364,9 +588,11 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       if (u) {
         setMe(u);
         setEditName(u.name);
-        if (u.plusActive || u.isVerified) {
+        // If remote says expired while no local meta exists, sync it
+        const meta = getWaPlusMeta(u.phoneDigits);
+        if (!meta && (u.plusActive || u.isVerified)) {
           setWaPlusActiveLocally(u.phoneDigits, true);
-          setLocalPlusActive(true);
+          setPlusState('active');
         }
         setUserCache((prev) => ({ ...prev, [u.phoneDigits]: u }));
       }
@@ -405,9 +631,9 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
     };
   }, [activePhone]);
 
-  // Live peer user subscription when in active chat (for online/last seen & blue verification!)
+  // Live peer user subscription when in active chat or contact info
   useEffect(() => {
-    if (screen !== 'chat' || !peerPhoneDigits || peerPhoneDigits === activePhone) return;
+    if ((screen !== 'chat' && screen !== 'contact_info') || !peerPhoneDigits || peerPhoneDigits === activePhone) return;
     const unsubPeer = subscribeToWaUser(peerPhoneDigits, (u) => {
       if (u) {
         setPeerUser(u);
@@ -425,19 +651,21 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       setMessages(list);
       const myReceipts = me?.readReceiptsEnabled !== false;
       const peerReceipts =
-        peerPhoneDigits === activePhone ? true : (peerUser?.readReceiptsEnabled ?? userCache[peerPhoneDigits]?.readReceiptsEnabled) !== false;
+        peerPhoneDigits === activePhone
+          ? true
+          : (peerUser?.readReceiptsEnabled ?? userCache[peerPhoneDigits]?.readReceiptsEnabled) !== false;
       const hasUnreadFromPeer = list.some(
         (m) => m.recipientPhone === activePhone && m.senderPhone !== activePhone && m.status !== 'read'
       );
       if (hasUnreadFromPeer || chats.some((c) => c.id === chatId && (c.unreadBy?.[activePhone] || 0) > 0)) {
         void markWaMessagesRead(chatId, activePhone, myReceipts && peerReceipts);
       }
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'auto' }), 40);
     });
     return () => unsub();
   }, [screen, activePhone, peerPhoneDigits, me?.readReceiptsEnabled, peerUser?.readReceiptsEnabled]);
 
-  // Status viewer auto-progress & view recording
+  // Status viewer auto-progress (+ HOLD TO PAUSE!)
   const ownerStatuses = useMemo(() => {
     if (!viewingOwnerPhone) return [];
     return statuses.filter((s) => s.ownerPhone === viewingOwnerPhone);
@@ -446,30 +674,47 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   const currentViewingStatus = ownerStatuses[viewingIndex] || null;
 
   useEffect(() => {
+    progressRef.current = 0;
+    setViewerProgress(0);
+  }, [currentViewingStatus?.id]);
+
+  useEffect(() => {
     if (!viewingOwnerPhone || !currentViewingStatus || !activePhone) return;
     if (currentViewingStatus.ownerPhone !== activePhone) {
       void markWaStatusViewed(currentViewingStatus, activePhone);
     }
-    if (viewersSheetOpen || statusReplyText.trim().length > 0) return;
+    if (viewersSheetOpen || isStatusHeldPaused || statusReplyText.trim().length > 0) return;
 
-    setViewerProgress(0);
-    const started = Date.now();
     const duration = 5000;
+    const startPct = progressRef.current;
+    const startMs = Date.now();
     const timer = window.setInterval(() => {
-      const pct = Math.min(100, ((Date.now() - started) / duration) * 100);
-      setViewerProgress(pct);
-      if (pct >= 100) {
+      const elapsedPct = ((Date.now() - startMs) / duration) * 100;
+      const nextPct = Math.min(100, startPct + elapsedPct);
+      progressRef.current = nextPct;
+      setViewerProgress(nextPct);
+      if (nextPct >= 100) {
         window.clearInterval(timer);
         if (viewingIndex + 1 < ownerStatuses.length) {
+          progressRef.current = 0;
           setViewingIndex((i) => i + 1);
         } else {
           setViewingOwnerPhone(null);
           setViewingIndex(0);
         }
       }
-    }, 80);
+    }, 60);
     return () => window.clearInterval(timer);
-  }, [viewingOwnerPhone, currentViewingStatus?.id, viewingIndex, ownerStatuses.length, viewersSheetOpen, activePhone]);
+  }, [
+    viewingOwnerPhone,
+    currentViewingStatus?.id,
+    viewingIndex,
+    ownerStatuses.length,
+    viewersSheetOpen,
+    isStatusHeldPaused,
+    statusReplyText,
+    activePhone,
+  ]);
 
   // Setting up progress animation -> uploads account to Firestore
   useEffect(() => {
@@ -571,6 +816,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         isSaved: true,
         avatar: me?.avatarDataUrl || null,
         isVerified: isPlusActive,
+        displayPhone: me?.displayPhone || `+${phoneDigits}`,
       };
     }
     const saved = contacts.find((c) => c.phoneDigits === phoneDigits);
@@ -578,11 +824,12 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
     if (saved) {
       return {
         title: saved.savedName,
-        rawName: saved.savedName,
-        subtitle: remote?.displayPhone || saved.displayPhone,
+        rawName: remote?.name || saved.savedName,
+        subtitle: remote?.name ? `~ ${remote.name}` : remote?.displayPhone || saved.displayPhone,
         isSaved: true,
         avatar: remote?.avatarDataUrl || null,
         isVerified: Boolean(remote?.isVerified || remote?.plusActive),
+        displayPhone: remote?.displayPhone || saved.displayPhone,
       };
     }
     return {
@@ -592,12 +839,17 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       isSaved: false,
       avatar: remote?.avatarDataUrl || null,
       isVerified: Boolean(remote?.isVerified || remote?.plusActive),
+      displayPhone: remote?.displayPhone || `+${phoneDigits}`,
     };
   };
 
   const openChatWith = async (phoneDigits: string, knownUser?: WhatsappUser | null) => {
     setShowEmojiPicker(false);
     setChatError(null);
+    setSelectedMsg(null);
+    setMsgMenuOpen(false);
+    setReplyingToMsg(null);
+    setEditingMsg(null);
     setPeerPhoneDigits(phoneDigits);
     if (knownUser) {
       setPeerUser(knownUser);
@@ -653,6 +905,125 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       })
       .sort((a, b) => b.latest.createdAt - a.latest.createdAt);
   }, [statuses, activePhone]);
+
+  // Voice recording helpers
+  const stopVoiceRecording = (cancel: boolean) => {
+    voiceCancelRef.current = cancel;
+    if (voiceTimerRef.current) {
+      clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    const rec = voiceRecorderRef.current;
+    voiceRecorderRef.current = null;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    } else if (voiceStreamRef.current) {
+      voiceStreamRef.current.getTracks().forEach((t) => t.stop());
+      voiceStreamRef.current = null;
+    }
+    setIsRecordingVoice(false);
+    if (cancel) setVoiceRecSeconds(0);
+  };
+
+  const startVoiceRecording = async () => {
+    if (!activePhone || !peerPhoneDigits || isRecordingVoice) return;
+    setChatError(null);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setChatError('Microphone recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceStreamRef.current = stream;
+      const mimeChoices = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg'];
+      const chosenMime =
+        mimeChoices.find((m) => {
+          try {
+            return MediaRecorder.isTypeSupported(m);
+          } catch {
+            return false;
+          }
+        }) || '';
+      const recorder = new MediaRecorder(
+        stream,
+        chosenMime ? { mimeType: chosenMime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 }
+      );
+      voiceChunksRef.current = [];
+      voiceCancelRef.current = false;
+      voiceDurationRef.current = 0;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) voiceChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        const dur = Math.max(1, voiceDurationRef.current);
+        stream.getTracks().forEach((t) => t.stop());
+        voiceStreamRef.current = null;
+        if (voiceCancelRef.current || voiceChunksRef.current.length === 0) {
+          setVoiceRecSeconds(0);
+          return;
+        }
+        const finalMime = recorder.mimeType || chosenMime || 'audio/webm';
+        const blob = new Blob(voiceChunksRef.current, { type: finalMime });
+        setVoiceRecSeconds(0);
+        if (blob.size > MAX_FILE_BYTES) {
+          setChatError('Voice note too long. Keep it under 55 seconds.');
+          return;
+        }
+        setSendingMedia(true);
+        try {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Audio read error'));
+            reader.readAsDataURL(blob);
+          });
+          const res = await sendWaMessage({
+            senderPhone: activePhone,
+            recipientPhone: peerPhoneDigits,
+            text: '',
+            mediaType: 'audio',
+            mediaDataUrl: dataUrl,
+            mediaMime: finalMime,
+            mediaSize: blob.size,
+            audioDurationSec: dur,
+            replyToMessage: replyingToMsg
+              ? {
+                  messageId: replyingToMsg.id,
+                  senderPhone: replyingToMsg.senderPhone,
+                  text: replyingToMsg.text || (replyingToMsg.mediaType === 'audio' ? 'Voice message' : 'Attachment'),
+                  mediaType: replyingToMsg.mediaType,
+                }
+              : undefined,
+          });
+          setReplyingToMsg(null);
+          if (!res.ok && res.error) setChatError(res.error);
+        } catch {
+          setChatError('Could not send voice note.');
+        } finally {
+          setSendingMedia(false);
+        }
+      };
+
+      voiceRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingVoice(true);
+      setVoiceRecSeconds(0);
+      voiceTimerRef.current = setInterval(() => {
+        voiceDurationRef.current += 1;
+        setVoiceRecSeconds(voiceDurationRef.current);
+        if (voiceDurationRef.current >= 55) {
+          stopVoiceRecording(false);
+        }
+      }, 1000);
+    } catch {
+      setChatError('Microphone permission denied or unavailable.');
+    }
+  };
 
   // =========================================================================
   // ONBOARDING FLOW
@@ -1019,13 +1390,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
           <div className="flex flex-col items-center text-center">
             <h2 className="text-[20px] font-bold text-[#e9edef]">Add a profile picture</h2>
             <p className="text-[13px] text-[#8696a0] mt-2">Optional — you can skip or change this later.</p>
-            <input
-              ref={avatarFileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handlePhotoPick}
-            />
+            <input ref={avatarFileRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoPick} />
             <button
               type="button"
               onClick={() => avatarFileRef.current?.click()}
@@ -1064,17 +1429,297 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         <p className="mt-4 text-[15px] text-[#8696a0] font-medium">{draft.displayName}</p>
         <p className="mt-7 text-[15px] text-[#e9edef] font-medium">Setting up</p>
         <div className="mt-3 w-full max-w-[220px] h-[4px] rounded-full bg-[#202c33] overflow-hidden">
-          <div
-            className="h-full bg-[#25d366] rounded-full transition-all duration-300"
-            style={{ width: `${setupProgress}%` }}
-          />
+          <div className="h-full bg-[#25d366] rounded-full transition-all duration-300" style={{ width: `${setupProgress}%` }} />
         </div>
       </div>
     );
   }
 
   // =========================================================================
-  // FULLSCREEN STATUS VIEWER & VIEWED-BY SHEET (matches Screenshots 142011 & 132630)
+  // SEND TO... PICKER (Forward message OR Share Contact Card!)
+  // =========================================================================
+  if (screen === 'send_to' && sendToMode) {
+    const q = sendToSearch.trim().toLowerCase();
+    const recentPhones = Array.from(
+      new Set([
+        ...chats.map((c) => c.participants.find((p) => p !== activePhone) || activePhone),
+        ...contacts.map((c) => c.phoneDigits),
+        activePhone,
+      ])
+    ).filter((ph) => {
+      if (!q) return true;
+      const info = getContactDisplay(ph);
+      return info.title.toLowerCase().includes(q) || ph.includes(normalizePhoneDigits(q) || '___');
+    });
+
+    const handlePickRecipient = async (targetDigits: string) => {
+      if (sendToMode.kind === 'forward') {
+        const orig = sendToMode.message;
+        const fromAnotherUser = orig.senderPhone !== activePhone;
+        await sendWaMessage({
+          senderPhone: activePhone,
+          recipientPhone: targetDigits,
+          text: orig.text,
+          mediaType: orig.mediaType,
+          mediaDataUrl: orig.mediaDataUrl,
+          mediaName: orig.mediaName,
+          mediaMime: orig.mediaMime,
+          mediaSize: orig.mediaSize,
+          audioDurationSec: orig.audioDurationSec,
+          contactCard: orig.contactCard,
+          isForwarded: fromAnotherUser ? true : false,
+        });
+      } else {
+        await sendWaMessage({
+          senderPhone: activePhone,
+          recipientPhone: targetDigits,
+          text: '',
+          contactCard: sendToMode.contact,
+        });
+      }
+      setSendToMode(null);
+      setSendToSearch('');
+      setSelectedMsg(null);
+      void openChatWith(targetDigits);
+    };
+
+    return (
+      <div className="h-full w-full bg-[#0b141a] text-[#e9edef] flex flex-col select-none">
+        <div className="pt-11 pb-3 px-3 bg-[#1f2c34] flex items-center gap-3 shrink-0 border-b border-white/5">
+          <button
+            type="button"
+            onClick={() => {
+              setSendToMode(null);
+              setSendToSearch('');
+              setScreen(peerPhoneDigits ? 'chat' : 'main');
+            }}
+            className="p-1 text-zinc-200 cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <h2 className="text-[18px] font-semibold flex-1">Send to...</h2>
+        </div>
+        <div className="px-4 py-2.5 shrink-0">
+          <div className="bg-[#202c33] rounded-full px-4 py-2 flex items-center gap-2">
+            <Search className="w-4 h-4 text-[#8696a0]" />
+            <input
+              type="text"
+              value={sendToSearch}
+              onChange={(e) => setSendToSearch(e.target.value)}
+              placeholder="Search contacts..."
+              className="flex-1 bg-transparent text-sm text-white placeholder:text-[#8696a0] focus:outline-none"
+            />
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto px-3 pb-8 space-y-1">
+          <p className="px-2 py-1.5 text-[12px] font-semibold text-[#8696a0]">Recent chats &amp; contacts</p>
+          {recentPhones.map((ph) => {
+            const info = getContactDisplay(ph);
+            return (
+              <button
+                key={ph}
+                type="button"
+                onClick={() => void handlePickRecipient(ph)}
+                className="w-full px-2 py-2.5 flex items-center gap-3.5 hover:bg-white/5 rounded-xl text-left cursor-pointer"
+              >
+                <WaAvatar photoUrl={info.avatar} label={info.rawName} size="md" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <p className="text-[15px] font-semibold text-white truncate">{info.title}</p>
+                    {info.isVerified && <VerifiedBadge className="w-3.5 h-3.5" />}
+                  </div>
+                  <p className="text-[12px] text-[#8696a0] truncate">{info.subtitle || info.displayPhone}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // CONTACT INFO SCREEN (matches Screenshots 154850, 154909, 154916)
+  // =========================================================================
+  if (screen === 'contact_info' && peerPhoneDigits) {
+    const info = getContactDisplay(peerPhoneDigits);
+    const isSelf = peerPhoneDigits === activePhone;
+    const savedRecord = contacts.find((c) => c.phoneDigits === peerPhoneDigits);
+    const openSharePicker = () => {
+      setContactMenuOpen(false);
+      setSendToMode({
+        kind: 'share_contact',
+        contact: {
+          phoneDigits: peerPhoneDigits,
+          displayPhone: info.displayPhone,
+          displayName: savedRecord?.savedName || peerUser?.name || info.displayPhone,
+          avatarDataUrl: peerUser?.avatarDataUrl || info.avatar || null,
+        },
+      });
+      setScreen('send_to');
+    };
+    const openEditNickname = () => {
+      setContactMenuOpen(false);
+      setNicknameDraft(savedRecord?.savedName || peerUser?.name || info.title);
+      setEditNicknameOpen(true);
+    };
+    const handleSaveNickname = () => {
+      const cleaned = nicknameDraft.trim();
+      if (!cleaned) return;
+      const next = saveWaContact(activePhone, {
+        phoneDigits: peerPhoneDigits,
+        displayPhone: info.displayPhone,
+        savedName: cleaned,
+        createdAt: savedRecord?.createdAt || getSimulatedTime(),
+      });
+      setContacts(next);
+      setEditNicknameOpen(false);
+    };
+
+    return (
+      <div className="h-full w-full bg-[#0b141a] text-[#e9edef] flex flex-col select-none relative">
+        <div className="pt-11 pb-2 px-3 flex items-center justify-between shrink-0 relative">
+          <button
+            type="button"
+            onClick={() => {
+              setContactMenuOpen(false);
+              setScreen('chat');
+            }}
+            className="p-2 text-zinc-200 cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          {!isSelf && (
+            <button
+              type="button"
+              onClick={() => setContactMenuOpen((v) => !v)}
+              className="p-2 text-zinc-200 cursor-pointer"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+          )}
+          {contactMenuOpen && (
+            <div className="absolute right-3 top-20 z-30 bg-[#1f2c34] border border-white/10 rounded-xl shadow-2xl w-44 overflow-hidden">
+              <button
+                type="button"
+                onClick={openSharePicker}
+                className="w-full px-4 py-3 text-left text-[14.5px] hover:bg-white/5 cursor-pointer"
+              >
+                Share
+              </button>
+              <button
+                type="button"
+                onClick={openEditNickname}
+                className="w-full px-4 py-3 text-left text-[14.5px] hover:bg-white/5 cursor-pointer"
+              >
+                Edit
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 pb-10">
+          <div className="flex flex-col items-center text-center pt-2 pb-6">
+            <WaAvatar photoUrl={peerUser?.avatarDataUrl || info.avatar} label={info.rawName} size="xl" />
+            <div className="mt-4 flex items-center gap-1.5">
+              <h2 className="text-[22px] font-bold text-white">{info.title}</h2>
+              {info.isVerified && <VerifiedBadge className="w-5 h-5" />}
+            </div>
+            {peerUser?.name && (
+              <p className="text-[14px] text-[#8696a0] mt-0.5">~ {peerUser.name}</p>
+            )}
+            <p className="text-[13.5px] text-[#8696a0] mt-1 font-mono">{info.displayPhone}</p>
+
+            {/* Quick action buttons */}
+            <div className="mt-6 flex items-center justify-center gap-6">
+              <button
+                type="button"
+                onClick={() => setScreen('chat')}
+                className="flex flex-col items-center gap-1.5 cursor-pointer"
+              >
+                <div className="w-12 h-12 rounded-full bg-[#182229] border border-white/10 flex items-center justify-center text-[#25d366]">
+                  <MessageSquare className="w-5 h-5" />
+                </div>
+                <span className="text-[11.5px] text-zinc-200">Message</span>
+              </button>
+              <button
+                type="button"
+                onClick={openSharePicker}
+                className="flex flex-col items-center gap-1.5 cursor-pointer"
+              >
+                <div className="w-12 h-12 rounded-full bg-[#182229] border border-white/10 flex items-center justify-center text-[#25d366]">
+                  <Forward className="w-5 h-5" />
+                </div>
+                <span className="text-[11.5px] text-zinc-200">Share</span>
+              </button>
+              {!isSelf && (
+                <button
+                  type="button"
+                  onClick={openEditNickname}
+                  className="flex flex-col items-center gap-1.5 cursor-pointer"
+                >
+                  <div className="w-12 h-12 rounded-full bg-[#182229] border border-white/10 flex items-center justify-center text-[#25d366]">
+                    <Pencil className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11.5px] text-zinc-200">Edit</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-[#182229] rounded-2xl p-4 space-y-2 border border-white/5">
+            <p className="text-[11px] uppercase tracking-wider font-semibold text-[#8696a0]">About</p>
+            <p className="text-[14px] text-white">{peerUser?.about || 'Hey there! I am using WhatsApp.'}</p>
+          </div>
+          <div className="bg-[#182229] rounded-2xl p-4 mt-3 flex items-center gap-3.5 border border-white/5">
+            <Phone className="w-5 h-5 text-[#8696a0]" />
+            <span className="text-[14.5px] font-mono text-white">{info.displayPhone}</span>
+          </div>
+        </div>
+
+        {/* Edit Preferred Contact Name Modal */}
+        {editNicknameOpen && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-[#182229] border border-white/15 rounded-3xl p-5 w-full max-w-[320px] space-y-4 shadow-2xl">
+              <div>
+                <h3 className="text-[16px] font-bold text-white">Edit contact name</h3>
+                <p className="text-[11.5px] text-[#8696a0] mt-1">
+                  Only you will see this saved name. It does not change their real profile name.
+                </p>
+              </div>
+              <input
+                type="text"
+                value={nicknameDraft}
+                onChange={(e) => setNicknameDraft(e.target.value)}
+                placeholder="Preferred name"
+                autoFocus
+                className="w-full bg-[#202c33] rounded-xl px-3.5 py-2.5 text-sm text-white border border-white/15 focus:outline-none focus:border-[#25d366]"
+              />
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setEditNicknameOpen(false)}
+                  className="flex-1 py-2.5 rounded-full bg-white/10 text-white font-semibold text-sm cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveNickname}
+                  className="flex-1 py-2.5 rounded-full bg-[#25d366] text-[#0b141a] font-bold text-sm cursor-pointer"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // FULLSCREEN STATUS VIEWER (+ HOLD TO PAUSE & VIEWERS SHEET!)
   // =========================================================================
   if (viewingOwnerPhone && currentViewingStatus) {
     const isMyStatus = viewingOwnerPhone === activePhone;
@@ -1121,6 +1766,29 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       }
     };
 
+    const handleSurfaceDown = () => {
+      holdStartedAtRef.current = Date.now();
+      setIsStatusHeldPaused(true);
+    };
+
+    const handleSurfaceUp = (side: 'left' | 'right') => {
+      const heldMs = Date.now() - holdStartedAtRef.current;
+      setIsStatusHeldPaused(false);
+      if (heldMs > 260) return; // Was a hold-to-pause, don't skip!
+      if (side === 'left') {
+        progressRef.current = 0;
+        setViewingIndex((i) => Math.max(0, i - 1));
+      } else {
+        if (viewingIndex + 1 < ownerStatuses.length) {
+          progressRef.current = 0;
+          setViewingIndex((i) => i + 1);
+        } else {
+          setViewingOwnerPhone(null);
+          setViewingIndex(0);
+        }
+      }
+    };
+
     return (
       <div
         className="h-full w-full relative flex flex-col justify-between select-none overflow-hidden text-white"
@@ -1132,7 +1800,11 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         }}
       >
         {/* Top progress bars & header */}
-        <div className="pt-11 px-3 z-20 bg-gradient-to-b from-black/60 via-black/30 to-transparent pb-4">
+        <div
+          className={`pt-11 px-3 z-20 bg-gradient-to-b from-black/60 via-black/30 to-transparent pb-4 transition-opacity ${
+            isStatusHeldPaused ? 'opacity-40' : 'opacity-100'
+          }`}
+        >
           <div className="flex items-center gap-1 mb-3">
             {ownerStatuses.map((st, idx) => (
               <div key={st.id} className="h-[2.5px] flex-1 bg-white/30 rounded-full overflow-hidden">
@@ -1153,6 +1825,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   setViewingOwnerPhone(null);
                   setViewersSheetOpen(false);
                   setStatusReplyText('');
+                  setIsStatusHeldPaused(false);
                 }}
                 className="p-1 text-white cursor-pointer"
               >
@@ -1184,29 +1857,25 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
           </div>
         </div>
 
-        {/* Center Status Body (tap left/right to navigate) */}
+        {/* Center Status Body — Hold anywhere to pause! Tap left/right to navigate */}
         <div className="flex-1 flex items-center justify-center relative px-6 overflow-hidden">
-          <button
-            type="button"
-            aria-label="Previous status"
-            onClick={() => setViewingIndex((i) => Math.max(0, i - 1))}
-            className="absolute inset-y-0 left-0 w-1/3 z-10 cursor-pointer"
+          <div
+            onPointerDown={handleSurfaceDown}
+            onPointerUp={() => handleSurfaceUp('left')}
+            onPointerCancel={() => setIsStatusHeldPaused(false)}
+            onPointerLeave={() => setIsStatusHeldPaused(false)}
+            className="absolute inset-y-0 left-0 w-1/2 z-10 cursor-pointer"
           />
-          <button
-            type="button"
-            aria-label="Next status"
-            onClick={() => {
-              if (viewingIndex + 1 < ownerStatuses.length) setViewingIndex((i) => i + 1);
-              else {
-                setViewingOwnerPhone(null);
-                setViewingIndex(0);
-              }
-            }}
-            className="absolute inset-y-0 right-0 w-1/3 z-10 cursor-pointer"
+          <div
+            onPointerDown={handleSurfaceDown}
+            onPointerUp={() => handleSurfaceUp('right')}
+            onPointerCancel={() => setIsStatusHeldPaused(false)}
+            onPointerLeave={() => setIsStatusHeldPaused(false)}
+            className="absolute inset-y-0 right-0 w-1/2 z-10 cursor-pointer"
           />
 
           {currentViewingStatus.type === 'image' && currentViewingStatus.mediaDataUrl ? (
-            <div className="w-full h-full flex flex-col items-center justify-center gap-3">
+            <div className="w-full h-full flex flex-col items-center justify-center gap-3 pointer-events-none">
               <img
                 src={currentViewingStatus.mediaDataUrl}
                 alt="Status"
@@ -1219,14 +1888,22 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
               )}
             </div>
           ) : (
-            <p className="text-[26px] font-bold text-center leading-snug break-words max-w-[300px] drop-shadow">
+            <p
+              className={`text-[27px] text-center leading-snug break-words max-w-[300px] drop-shadow pointer-events-none ${getStatusFontClass(
+                currentViewingStatus.fontStyle
+              )}`}
+            >
               {currentViewingStatus.text}
             </p>
           )}
         </div>
 
         {/* Bottom Controls */}
-        <div className="px-4 pb-8 pt-3 z-20 bg-gradient-to-t from-black/70 via-black/40 to-transparent">
+        <div
+          className={`px-4 pb-8 pt-3 z-20 bg-gradient-to-t from-black/70 via-black/40 to-transparent transition-opacity ${
+            isStatusHeldPaused ? 'opacity-40' : 'opacity-100'
+          }`}
+        >
           {isMyStatus ? (
             <button
               type="button"
@@ -1242,7 +1919,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   </span>
                 )}
               </div>
-              <span className="text-[11px] text-white/70">Tap to see viewers & likes</span>
+              <span className="text-[11px] text-white/70">Tap to see viewers &amp; likes</span>
             </button>
           ) : (
             <div className="space-y-2">
@@ -1262,11 +1939,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                     className="flex-1 bg-transparent text-[14px] text-white placeholder:text-white/70 focus:outline-none"
                   />
                   {statusReplyText.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => void handleReplySend()}
-                      className="text-[#25d366] cursor-pointer"
-                    >
+                    <button type="button" onClick={() => void handleReplySend()} className="text-[#25d366] cursor-pointer">
                       <Send className="w-4 h-4" />
                     </button>
                   )}
@@ -1277,18 +1950,14 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   className="w-11 h-11 rounded-full bg-black/50 border border-white/20 flex items-center justify-center shrink-0 active:scale-90 transition cursor-pointer"
                   aria-label="Like status"
                 >
-                  <Heart
-                    className={`w-5 h-5 transition ${
-                      hasLiked ? 'text-[#25d366] fill-[#25d366]' : 'text-white'
-                    }`}
-                  />
+                  <Heart className={`w-5 h-5 transition ${hasLiked ? 'text-[#25d366] fill-[#25d366]' : 'text-white'}`} />
                 </button>
               </div>
             </div>
           )}
         </div>
 
-        {/* Viewed By Bottom Sheet (exact layout of Screenshot_20261225-142011.png!) */}
+        {/* Viewed By Bottom Sheet */}
         {isMyStatus && viewersSheetOpen && (
           <div className="absolute inset-0 z-30 bg-black/55 flex flex-col justify-end">
             <button
@@ -1299,9 +1968,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
             />
             <div className="bg-[#111b21] rounded-t-3xl max-h-[65%] flex flex-col border-t border-white/10 overflow-hidden shadow-2xl">
               <div className="px-5 py-4 flex items-center justify-between border-b border-white/10">
-                <h3 className="text-[17px] font-semibold text-white">
-                  Viewed by {views.length}
-                </h3>
+                <h3 className="text-[17px] font-semibold text-white">Viewed by {views.length}</h3>
                 <div className="flex items-center gap-4 text-[#e9edef]">
                   <button
                     type="button"
@@ -1328,10 +1995,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                     const viewerInfo = getContactDisplay(v.phoneDigits);
                     const liked = likes.includes(v.phoneDigits);
                     return (
-                      <div
-                        key={v.phoneDigits}
-                        className="flex items-center justify-between gap-3 py-2.5 px-1 rounded-xl hover:bg-white/5"
-                      >
+                      <div key={v.phoneDigits} className="flex items-center justify-between gap-3 py-2.5 px-1 rounded-xl hover:bg-white/5">
                         <div className="flex items-center gap-3.5 min-w-0">
                           <div className="relative shrink-0">
                             <WaAvatar
@@ -1348,14 +2012,10 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1">
-                              <p className="text-[15px] font-semibold text-white truncate">
-                                {viewerInfo.title}
-                              </p>
+                              <p className="text-[15px] font-semibold text-white truncate">{viewerInfo.title}</p>
                               {viewerInfo.isVerified && <VerifiedBadge className="w-3.5 h-3.5" />}
                             </div>
-                            <p className="text-[12.5px] text-[#8696a0]">
-                              {formatStatusRelativeTime(v.viewedAt)}
-                            </p>
+                            <p className="text-[12.5px] text-[#8696a0]">{formatStatusRelativeTime(v.viewedAt)}</p>
                           </div>
                         </div>
                         <button
@@ -1383,9 +2043,22 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   }
 
   // =========================================================================
-  // STATUS COMPOSER (Text or Photo, up to 100 statuses!)
+  // STATUS COMPOSER (15 BG Colors, 'Aa' Font Button & Palette Button!)
+  // Matches Screenshot_20261225-153050_85982c2c.png
   // =========================================================================
   if (statusComposerMode) {
+    const currentFont = STATUS_FONTS.find((f) => f.id === statusFontId) || STATUS_FONTS[0];
+
+    const cycleFont = () => {
+      const idx = STATUS_FONTS.findIndex((f) => f.id === statusFontId);
+      setStatusFontId(STATUS_FONTS[(idx + 1) % STATUS_FONTS.length].id);
+    };
+
+    const cycleBgColor = () => {
+      const idx = STATUS_BG_COLORS.indexOf(statusBgColor);
+      setStatusBgColor(STATUS_BG_COLORS[(idx + 1) % STATUS_BG_COLORS.length]);
+    };
+
     const handlePostStatus = async () => {
       setStatusError(null);
       if (statusComposerMode === 'text' && !statusTextDraft.trim()) {
@@ -1402,6 +2075,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         type: statusComposerMode === 'photo' ? 'image' : 'text',
         text: statusComposerMode === 'photo' ? statusCaptionDraft : statusTextDraft,
         bgColor: statusComposerMode === 'text' ? statusBgColor : undefined,
+        fontStyle: statusComposerMode === 'text' ? statusFontId : undefined,
         mediaDataUrl: statusComposerMode === 'photo' ? statusPhotoDraft || undefined : undefined,
         existingCount: myStatuses.length,
       });
@@ -1414,6 +2088,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       setStatusTextDraft('');
       setStatusPhotoDraft(null);
       setStatusCaptionDraft('');
+      setShowBgStrip(false);
     };
 
     const handlePickStatusPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1430,23 +2105,50 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
 
     return (
       <div
-        className="h-full w-full flex flex-col justify-between text-white select-none relative"
+        className="h-full w-full flex flex-col justify-between text-white select-none relative transition-colors duration-200"
         style={{ backgroundColor: statusComposerMode === 'text' ? statusBgColor : '#000000' }}
       >
+        {/* Top bar matching Screenshot_20261225-153050.png */}
         <div className="pt-11 px-4 flex items-center justify-between">
           <button
             type="button"
             onClick={() => {
               setStatusComposerMode(null);
               setStatusError(null);
+              setShowBgStrip(false);
             }}
-            className="p-2 rounded-full bg-black/30 text-white cursor-pointer"
+            className="w-10 h-10 rounded-full bg-black/30 text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
-          <span className="text-xs font-semibold bg-black/35 px-3 py-1 rounded-full">
-            {myStatuses.length}/{MAX_WA_STATUSES_PER_USER} statuses
-          </span>
+
+          {statusComposerMode === 'text' ? (
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={cycleFont}
+                className="w-10 h-10 rounded-full bg-black/35 hover:bg-black/50 text-white flex items-center justify-center text-[15px] font-bold cursor-pointer active:scale-95 transition"
+                title={`Font: ${currentFont.label}`}
+              >
+                Aa
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  cycleBgColor();
+                  setShowBgStrip(true);
+                }}
+                className="w-10 h-10 rounded-full bg-black/35 hover:bg-black/50 text-white flex items-center justify-center cursor-pointer active:scale-95 transition"
+                title="Background color"
+              >
+                <Palette className="w-5 h-5" />
+              </button>
+            </div>
+          ) : (
+            <span className="text-xs font-semibold bg-black/35 px-3 py-1 rounded-full">
+              {myStatuses.length}/{MAX_WA_STATUSES_PER_USER}
+            </span>
+          )}
         </div>
 
         <div className="flex-1 flex flex-col items-center justify-center px-6 overflow-hidden">
@@ -1459,21 +2161,26 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                 maxLength={280}
                 rows={4}
                 autoFocus
-                className="w-full bg-transparent text-[24px] font-bold text-center text-white placeholder:text-white/60 focus:outline-none resize-none"
+                className={`w-full bg-transparent text-[28px] text-center text-white placeholder:text-white/55 focus:outline-none resize-none ${currentFont.className}`}
               />
-              <div className="mt-6 flex items-center gap-2.5 flex-wrap justify-center">
-                {STATUS_BG_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setStatusBgColor(hex)}
-                    className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
-                      statusBgColor === hex ? 'border-white scale-110' : 'border-white/30'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
+              <span className="mt-2 text-[11px] bg-black/25 px-2.5 py-0.5 rounded-full text-white/80">
+                {currentFont.label} • {myStatuses.length}/{MAX_WA_STATUSES_PER_USER}
+              </span>
+              {showBgStrip && (
+                <div className="mt-4 flex items-center gap-2 flex-wrap justify-center max-w-[290px]">
+                  {STATUS_BG_COLORS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setStatusBgColor(hex)}
+                      className={`w-6.5 h-6.5 rounded-full border-2 cursor-pointer transition ${
+                        statusBgColor === hex ? 'border-white scale-115 shadow-md' : 'border-white/35'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              )}
             </>
           ) : (
             <div className="w-full flex flex-col items-center gap-4">
@@ -1512,32 +2219,49 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
             </div>
           )}
           {statusError && (
-            <p className="mt-4 text-xs text-rose-200 bg-black/50 px-3 py-1.5 rounded-full">
-              {statusError}
-            </p>
+            <p className="mt-4 text-xs text-rose-200 bg-black/50 px-3 py-1.5 rounded-full">{statusError}</p>
           )}
         </div>
 
-        <div className="px-4 pb-8 pt-3 flex items-center gap-3 bg-gradient-to-t from-black/55 to-transparent">
-          {statusComposerMode === 'photo' ? (
-            <input
-              type="text"
-              value={statusCaptionDraft}
-              onChange={(e) => setStatusCaptionDraft(e.target.value)}
-              placeholder="Add a caption..."
-              className="flex-1 bg-[#202c33]/90 rounded-full px-4 py-2.5 text-sm text-white placeholder:text-white/60 focus:outline-none"
-            />
-          ) : (
-            <div className="flex-1" />
-          )}
-          <button
-            type="button"
-            disabled={statusPosting}
-            onClick={() => void handlePostStatus()}
-            className="w-12 h-12 rounded-full bg-[#25d366] text-[#0b141a] flex items-center justify-center shadow-xl active:scale-95 transition disabled:opacity-50 cursor-pointer"
-          >
-            {statusPosting ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
-          </button>
+        {/* Bottom bar with mode switcher + send button */}
+        <div className="bg-black/35 backdrop-blur-sm">
+          <div className="px-4 pt-3 pb-2 flex items-center gap-3">
+            {statusComposerMode === 'photo' ? (
+              <input
+                type="text"
+                value={statusCaptionDraft}
+                onChange={(e) => setStatusCaptionDraft(e.target.value)}
+                placeholder="Add a caption..."
+                className="flex-1 bg-[#202c33]/90 rounded-full px-4 py-2.5 text-sm text-white placeholder:text-white/60 focus:outline-none"
+              />
+            ) : (
+              <div className="flex-1 flex items-center gap-2 justify-center">
+                <button
+                  type="button"
+                  onClick={() => setStatusComposerMode('photo')}
+                  className="px-4 py-1.5 rounded-full text-xs font-semibold text-white/80 hover:bg-white/10 cursor-pointer"
+                >
+                  Photo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusComposerMode('text')}
+                  className="px-4 py-1.5 rounded-full text-xs font-bold bg-white/25 text-white cursor-pointer"
+                >
+                  Text
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={statusPosting}
+              onClick={() => void handlePostStatus()}
+              className="w-12 h-12 rounded-full bg-[#25d366] text-[#0b141a] flex items-center justify-center shadow-xl active:scale-95 transition disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              {statusPosting ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
+            </button>
+          </div>
+          <div className="h-5" />
         </div>
       </div>
     );
@@ -1658,9 +2382,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   }}
                   className="w-full px-5 py-3 flex justify-between text-left hover:bg-white/5 cursor-pointer"
                 >
-                  <span className="text-sm">
-                    {c.name.toLowerCase().replace(/\b\w/g, (l) => l.toUpperCase())}
-                  </span>
+                  <span className="text-sm">{c.name.toLowerCase().replace(/\b\w/g, (l) => l.toUpperCase())}</span>
                   <span className="text-sm font-mono text-[#8696a0]">{c.dialCode}</span>
                 </button>
               ))}
@@ -1839,35 +2561,73 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   }
 
   // =========================================================================
-  // ACTIVE CHAT CONVERSATION (Photos, Files, Emojis, Presence, Ticks, Quotes)
+  // ACTIVE CHAT CONVERSATION
+  // (Photos, Files, Voice Notes, Contact Cards, Selection Bar, Delete, Edit,
+  //  Reply, Slide-Right-to-Reply, Forward, Online Heartbeat, Blue Ticks)
   // =========================================================================
   if (screen === 'chat' && peerPhoneDigits) {
     const info = getContactDisplay(peerPhoneDigits);
     const isSelf = peerPhoneDigits === activePhone;
+    const chatId = buildWaChatId(activePhone, peerPhoneDigits);
     const canSeePresence =
       !isSelf &&
       me?.showOnlineStatus !== false &&
       (peerUser?.showOnlineStatus ?? true) !== false;
+    const peerOnlineNow = isUserActuallyOnline(peerUser, presenceNowUtc);
     const presenceText = isSelf
       ? 'Message yourself'
       : canSeePresence
-        ? peerUser?.isOnline
+        ? peerOnlineNow
           ? 'online'
           : formatLastSeen(peerUser?.lastSeenAt)
         : !info.isSaved
           ? info.subtitle
           : '';
 
+    const visibleMessages = messages.filter(
+      (m) => !(Array.isArray(m.deletedFor) && m.deletedFor.includes(activePhone))
+    );
+
     const handleSend = async () => {
-      if (!composerText.trim()) return;
-      const txt = composerText;
+      const txt = composerText.trim();
+      if (!txt) return;
       setComposerText('');
       setShowEmojiPicker(false);
       setChatError(null);
+
+      if (editingMsg) {
+        const target = editingMsg;
+        setEditingMsg(null);
+        const res = await editWaMessage(target.id, chatId, txt);
+        if (!res.ok && res.error) setChatError(res.error);
+        return;
+      }
+
+      const replySnap = replyingToMsg
+        ? {
+            messageId: replyingToMsg.id,
+            senderPhone: replyingToMsg.senderPhone,
+            text:
+              replyingToMsg.text ||
+              (replyingToMsg.mediaType === 'audio'
+                ? 'Voice message'
+                : replyingToMsg.mediaType === 'image'
+                  ? 'Photo'
+                  : replyingToMsg.mediaType === 'file'
+                    ? replyingToMsg.mediaName || 'Document'
+                    : replyingToMsg.contactCard
+                      ? `Contact: ${replyingToMsg.contactCard.displayName}`
+                      : 'Message'),
+            mediaType: replyingToMsg.mediaType,
+          }
+        : undefined;
+      setReplyingToMsg(null);
+
       const res = await sendWaMessage({
         senderPhone: activePhone,
         recipientPhone: peerPhoneDigits,
         text: txt,
+        replyToMessage: replySnap,
       });
       if (!res.ok && res.error) setChatError(res.error);
     };
@@ -1934,60 +2694,213 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       }
     };
 
+    const canEditSelected =
+      selectedMsg &&
+      !selectedMsg.deletedForEveryone &&
+      selectedMsg.senderPhone === activePhone &&
+      !selectedMsg.mediaType &&
+      !selectedMsg.contactCard &&
+      Boolean(selectedMsg.text);
+
+    const canDeleteForEveryone = (m: WhatsappMessage) =>
+      m.senderPhone === activePhone && !m.deletedForEveryone && m.status !== 'read';
+
+    const handleMsgPointerDown = (e: React.PointerEvent, m: WhatsappMessage) => {
+      if (m.deletedForEveryone) return;
+      swipeStartRef.current = { msgId: m.id, x: e.clientX, y: e.clientY };
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = setTimeout(() => {
+        setSelectedMsg(m);
+        setMsgMenuOpen(false);
+        swipeStartRef.current = null;
+        setSwipeState(null);
+      }, 420);
+    };
+
+    const handleMsgPointerMove = (e: React.PointerEvent, m: WhatsappMessage) => {
+      const start = swipeStartRef.current;
+      if (!start || start.msgId !== m.id) return;
+      const dx = e.clientX - start.x;
+      const dy = Math.abs(e.clientY - start.y);
+      if (dy > 14 || Math.abs(dx) > 10) {
+        if (longPressTimerRef.current) {
+          clearTimeout(longPressTimerRef.current);
+          longPressTimerRef.current = null;
+        }
+      }
+      if (dx > 8 && dy < 36) {
+        setSwipeState({ msgId: m.id, dx: Math.min(64, dx) });
+      }
+    };
+
+    const handleMsgPointerUp = (m: WhatsappMessage) => {
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (swipeState && swipeState.msgId === m.id && swipeState.dx >= 42) {
+        setReplyingToMsg(m);
+        setEditingMsg(null);
+      }
+      swipeStartRef.current = null;
+      setSwipeState(null);
+    };
+
     return (
       <div className="h-full w-full bg-[#0b141a] text-white flex flex-col select-none relative">
-        {/* Hidden pickers */}
-        <input
-          ref={chatPhotoInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={handleSendPhoto}
-        />
-        <input
-          ref={chatFileInputRef}
-          type="file"
-          className="hidden"
-          onChange={handleSendFile}
-        />
+        <input ref={chatPhotoInputRef} type="file" accept="image/*" className="hidden" onChange={handleSendPhoto} />
+        <input ref={chatFileInputRef} type="file" className="hidden" onChange={handleSendFile} />
 
-        {/* Header */}
-        <div className="pt-11 pb-2.5 px-3 bg-[#1f2c34] flex items-center justify-between gap-2 shrink-0 border-b border-white/5">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                setPeerPhoneDigits(null);
-                setShowEmojiPicker(false);
-                setScreen('main');
-              }}
-              className="p-1 text-zinc-200 cursor-pointer"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <WaAvatar photoUrl={peerUser?.avatarDataUrl || info.avatar} label={info.rawName} size="sm" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1">
-                <p className="text-[15px] font-semibold text-white truncate">{info.title}</p>
-                {info.isVerified && <VerifiedBadge className="w-3.5 h-3.5" />}
+        {/* Header: Normal OR Selection Action Bar (matches Screenshots 155321 & 155331) */}
+        {selectedMsg ? (
+          <div className="pt-11 pb-2.5 px-3 bg-[#1f2c34] flex items-center justify-between gap-2 shrink-0 border-b border-white/10 relative z-20">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMsg(null);
+                  setMsgMenuOpen(false);
+                }}
+                className="p-1 text-zinc-200 cursor-pointer"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <span className="text-[17px] font-semibold">1</span>
+            </div>
+            <div className="flex items-center gap-4 pr-1 text-zinc-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setReplyingToMsg(selectedMsg);
+                  setEditingMsg(null);
+                  setSelectedMsg(null);
+                }}
+                className="p-1 hover:text-[#25d366] cursor-pointer"
+                title="Reply"
+              >
+                <Reply className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteDialogMsg(selectedMsg);
+                  setMsgMenuOpen(false);
+                }}
+                className="p-1 hover:text-rose-400 cursor-pointer"
+                title="Delete"
+              >
+                <Trash2 className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSendToMode({ kind: 'forward', message: selectedMsg });
+                  setScreen('send_to');
+                }}
+                className="p-1 hover:text-[#25d366] cursor-pointer"
+                title="Forward"
+              >
+                <Forward className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMsgMenuOpen((v) => !v)}
+                className="p-1 hover:text-white cursor-pointer"
+                title="More"
+              >
+                <MoreVertical className="w-5 h-5" />
+              </button>
+            </div>
+
+            {msgMenuOpen && (
+              <div className="absolute right-3 top-20 z-30 bg-[#1f2c34] border border-white/10 rounded-xl shadow-2xl w-44 overflow-hidden">
+                {canEditSelected && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMsg(selectedMsg);
+                      setReplyingToMsg(null);
+                      setComposerText(selectedMsg.text);
+                      setSelectedMsg(null);
+                      setMsgMenuOpen(false);
+                    }}
+                    className="w-full px-4 py-3 text-left text-sm hover:bg-white/5 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" /> Edit
+                  </button>
+                )}
+                {selectedMsg.text && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(selectedMsg.text).catch(() => {});
+                      setSelectedMsg(null);
+                      setMsgMenuOpen(false);
+                    }}
+                    className="w-full px-4 py-3 text-left text-sm hover:bg-white/5 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Copy className="w-4 h-4" /> Copy
+                  </button>
+                )}
               </div>
-              {presenceText && (
-                <p
-                  className={`text-[11px] truncate ${
-                    presenceText === 'online' ? 'text-[#25d366] font-medium' : 'text-[#8696a0]'
-                  }`}
-                >
-                  {presenceText}
-                </p>
-              )}
+            )}
+          </div>
+        ) : (
+          <div className="pt-11 pb-2.5 px-3 bg-[#1f2c34] flex items-center justify-between gap-2 shrink-0 border-b border-white/5">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setPeerPhoneDigits(null);
+                  setShowEmojiPicker(false);
+                  setScreen('main');
+                }}
+                className="p-1 text-zinc-200 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setContactMenuOpen(false);
+                  setScreen('contact_info');
+                }}
+                className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+              >
+                <WaAvatar photoUrl={peerUser?.avatarDataUrl || info.avatar} label={info.rawName} size="sm" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    <p className="text-[15px] font-semibold text-white truncate">{info.title}</p>
+                    {info.isVerified && <VerifiedBadge className="w-3.5 h-3.5" />}
+                  </div>
+                  {presenceText && (
+                    <p
+                      className={`text-[11px] truncate ${
+                        presenceText === 'online' ? 'text-[#25d366] font-medium' : 'text-[#8696a0]'
+                      }`}
+                    >
+                      {presenceText}
+                    </p>
+                  )}
+                </div>
+              </button>
+            </div>
+            <div className="flex items-center gap-4 pr-2 text-zinc-200 shrink-0">
+              <Video className="w-5 h-5" />
+              <Phone className="w-4.5 h-4.5" />
+              <button
+                type="button"
+                onClick={() => {
+                  setContactMenuOpen(false);
+                  setScreen('contact_info');
+                }}
+                className="cursor-pointer"
+              >
+                <MoreVertical className="w-5 h-5" />
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-4 pr-2 text-zinc-200 shrink-0">
-            <Video className="w-5 h-5" />
-            <Phone className="w-4.5 h-4.5" />
-            <MoreVertical className="w-5 h-5" />
-          </div>
-        </div>
+        )}
 
         {/* Messages */}
         <div
@@ -1997,112 +2910,222 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
               'radial-gradient(circle at 20% 20%, rgba(255,255,255,0.03) 0%, transparent 45%), #0b141a',
           }}
         >
-          {messages.length === 0 ? (
+          {visibleMessages.length === 0 ? (
             <div className="text-center text-[11.5px] text-[#8696a0] bg-[#182229]/90 px-4 py-2 rounded-xl max-w-[240px] mx-auto mt-10">
               Messages are synced privately with your WhatsApp cloud account.
             </div>
           ) : (
-            messages.map((m) => {
+            visibleMessages.map((m) => {
               const isMine = m.senderPhone === activePhone;
               const isRead = m.status === 'read';
+              const isSelected = selectedMsg?.id === m.id;
+              const swipeDx = swipeState?.msgId === m.id ? swipeState.dx : 0;
+
               return (
-                <div key={m.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  key={m.id}
+                  onPointerDown={(e) => handleMsgPointerDown(e, m)}
+                  onPointerMove={(e) => handleMsgPointerMove(e, m)}
+                  onPointerUp={() => handleMsgPointerUp(m)}
+                  onPointerCancel={() => handleMsgPointerUp(m)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (!m.deletedForEveryone) {
+                      setSelectedMsg(m);
+                      setMsgMenuOpen(false);
+                    }
+                  }}
+                  onClick={() => {
+                    if (selectedMsg && !m.deletedForEveryone) {
+                      setSelectedMsg(isSelected ? null : m);
+                      setMsgMenuOpen(false);
+                    }
+                  }}
+                  className={`flex relative items-center ${isMine ? 'justify-end' : 'justify-start'} ${
+                    isSelected ? 'bg-[#25d366]/15 -mx-3.5 px-3.5 py-0.5' : ''
+                  }`}
+                >
+                  {swipeDx > 16 && (
+                    <div className="absolute left-2 w-7 h-7 rounded-full bg-[#202c33] text-[#25d366] flex items-center justify-center">
+                      <Reply className="w-4 h-4" />
+                    </div>
+                  )}
+
                   <div
-                    className={`max-w-[80%] rounded-2xl px-2.5 py-2 text-[14px] shadow-sm ${
+                    className={`max-w-[82%] rounded-2xl px-2.5 py-2 text-[14px] shadow-sm transition-transform duration-75 ${
                       isMine ? 'rounded-tr-sm' : 'rounded-tl-sm'
                     }`}
                     style={{
-                      backgroundColor: isMine ? bubbleTheme.sentBg : bubbleTheme.receivedBg,
+                      transform: swipeDx > 0 ? `translateX(${swipeDx}px)` : undefined,
+                      backgroundColor: m.deletedForEveryone
+                        ? isMine
+                          ? '#1f3630'
+                          : '#1b242a'
+                        : isMine
+                          ? bubbleTheme.sentBg
+                          : bubbleTheme.receivedBg,
                       color: isMine ? bubbleTheme.sentText : bubbleTheme.receivedText,
                     }}
                   >
-                    {/* Quoted Status Reply Preview (matches Screenshot_20261225-132630.png!) */}
-                    {m.replyToStatus && (
-                      <div className="mb-1.5 rounded-lg bg-black/25 border-l-[3px] border-[#25d366] px-2.5 py-1.5 flex items-center justify-between gap-2.5 overflow-hidden">
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-bold text-[#25d366] truncate">
-                            {m.replyToStatus.ownerPhone === activePhone
-                              ? 'You'
-                              : getContactDisplay(m.replyToStatus.ownerPhone).title}{' '}
-                            • Status
+                    {m.deletedForEveryone ? (
+                      <p className="italic text-[13px] text-white/60 flex items-center gap-1.5 px-1">
+                        <Ban className="w-3.5 h-3.5 shrink-0" />
+                        {isMine ? 'You deleted this message' : 'This message was deleted'}
+                      </p>
+                    ) : (
+                      <>
+                        {/* Forwarded label (ONLY when forwarded from another user!) */}
+                        {m.isForwarded && (
+                          <p className="text-[11px] italic text-white/70 flex items-center gap-1 px-1 mb-0.5">
+                            <Forward className="w-3 h-3" /> Forwarded
                           </p>
-                          <p className="text-[11.5px] text-white/80 truncate">
-                            {m.replyToStatus.type === 'image'
-                              ? m.replyToStatus.text || 'Photo'
-                              : m.replyToStatus.text || 'Status'}
-                          </p>
-                        </div>
-                        {m.replyToStatus.type === 'image' && m.replyToStatus.mediaDataUrl ? (
-                          <img
-                            src={m.replyToStatus.mediaDataUrl}
-                            alt="Status quote"
-                            className="w-10 h-10 rounded object-cover shrink-0"
-                          />
-                        ) : (
-                          <div
-                            className="w-10 h-10 rounded shrink-0 flex items-center justify-center text-[8px] font-bold text-white p-1 text-center overflow-hidden leading-tight"
-                            style={{ backgroundColor: m.replyToStatus.bgColor || '#0f766e' }}
-                          >
-                            {(m.replyToStatus.text || '').slice(0, 14)}
+                        )}
+
+                        {/* Quoted Message Reply Preview */}
+                        {m.replyToMessage && (
+                          <div className="mb-1.5 rounded-lg bg-black/25 border-l-[3px] border-[#25d366] px-2.5 py-1.5">
+                            <p className="text-[11px] font-bold text-[#25d366] truncate">
+                              {m.replyToMessage.senderPhone === activePhone
+                                ? 'You'
+                                : getContactDisplay(m.replyToMessage.senderPhone).title}
+                            </p>
+                            <p className="text-[11.5px] text-white/80 truncate">{m.replyToMessage.text}</p>
                           </div>
                         )}
-                      </div>
-                    )}
 
-                    {/* Photo Attachment */}
-                    {m.mediaType === 'image' && m.mediaDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setImageLightboxUrl(m.mediaDataUrl || null)}
-                        className="block mb-1 rounded-xl overflow-hidden cursor-pointer"
-                      >
-                        <img
-                          src={m.mediaDataUrl}
-                          alt={m.mediaName || 'Photo'}
-                          className="max-h-[240px] w-full object-cover rounded-xl"
-                        />
-                      </button>
-                    )}
+                        {/* Quoted Status Reply Preview */}
+                        {m.replyToStatus && (
+                          <div className="mb-1.5 rounded-lg bg-black/25 border-l-[3px] border-[#25d366] px-2.5 py-1.5 flex items-center justify-between gap-2.5 overflow-hidden">
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-bold text-[#25d366] truncate">
+                                {m.replyToStatus.ownerPhone === activePhone
+                                  ? 'You'
+                                  : getContactDisplay(m.replyToStatus.ownerPhone).title}{' '}
+                                • Status
+                              </p>
+                              <p className="text-[11.5px] text-white/80 truncate">
+                                {m.replyToStatus.type === 'image'
+                                  ? m.replyToStatus.text || 'Photo'
+                                  : m.replyToStatus.text || 'Status'}
+                              </p>
+                            </div>
+                            {m.replyToStatus.type === 'image' && m.replyToStatus.mediaDataUrl ? (
+                              <img
+                                src={m.replyToStatus.mediaDataUrl}
+                                alt="Status quote"
+                                className="w-10 h-10 rounded object-cover shrink-0"
+                              />
+                            ) : (
+                              <div
+                                className="w-10 h-10 rounded shrink-0 flex items-center justify-center text-[8px] font-bold text-white p-1 text-center overflow-hidden leading-tight"
+                                style={{ backgroundColor: m.replyToStatus.bgColor || '#0f766e' }}
+                              >
+                                {(m.replyToStatus.text || '').slice(0, 14)}
+                              </div>
+                            )}
+                          </div>
+                        )}
 
-                    {/* File Attachment */}
-                    {m.mediaType === 'file' && m.mediaDataUrl && (
-                      <div className="mb-1 rounded-xl bg-black/25 px-3 py-2.5 flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-lg bg-[#25d366]/20 text-[#25d366] flex items-center justify-center shrink-0">
-                          <FileText className="w-5 h-5" />
+                        {/* Shared Contact Card (matches IMG-20261225-WA0064 & WA0065!) */}
+                        {m.contactCard && (
+                          <div className="min-w-[205px] -mx-0.5 mb-0.5">
+                            <div className="flex items-center gap-3 px-2 py-2">
+                              <WaAvatar
+                                photoUrl={m.contactCard.avatarDataUrl}
+                                label={m.contactCard.displayName}
+                                size="md"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-[14.5px] font-semibold text-white truncate">
+                                  {m.contactCard.displayName}
+                                </p>
+                                <p className="text-[11px] text-white/65 font-mono truncate">
+                                  {m.contactCard.displayPhone}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="border-t border-white/15 pt-2 mt-1">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void openChatWith(m.contactCard!.phoneDigits);
+                                }}
+                                className="w-full py-1 text-center text-[13.5px] font-bold text-white hover:text-[#25d366] cursor-pointer"
+                              >
+                                Message
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Voice Note */}
+                        {m.mediaType === 'audio' && m.mediaDataUrl && (
+                          <VoiceNotePlayer
+                            src={m.mediaDataUrl}
+                            durationSec={m.audioDurationSec}
+                            isMine={isMine}
+                          />
+                        )}
+
+                        {/* Photo Attachment */}
+                        {m.mediaType === 'image' && m.mediaDataUrl && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setImageLightboxUrl(m.mediaDataUrl || null);
+                            }}
+                            className="block mb-1 rounded-xl overflow-hidden cursor-pointer"
+                          >
+                            <img
+                              src={m.mediaDataUrl}
+                              alt={m.mediaName || 'Photo'}
+                              className="max-h-[240px] w-full object-cover rounded-xl"
+                            />
+                          </button>
+                        )}
+
+                        {/* File Attachment */}
+                        {m.mediaType === 'file' && m.mediaDataUrl && (
+                          <div className="mb-1 rounded-xl bg-black/25 px-3 py-2.5 flex items-center gap-2.5">
+                            <div className="w-9 h-9 rounded-lg bg-[#25d366]/20 text-[#25d366] flex items-center justify-center shrink-0">
+                              <FileText className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[12.5px] font-semibold truncate">{m.mediaName || 'Document'}</p>
+                              <p className="text-[10.5px] text-white/60">{formatFileSize(m.mediaSize)}</p>
+                            </div>
+                            <a
+                              href={m.mediaDataUrl}
+                              download={m.mediaName || 'file'}
+                              onClick={(e) => e.stopPropagation()}
+                              className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white shrink-0"
+                              title="Download file"
+                            >
+                              <Download className="w-4 h-4" />
+                            </a>
+                          </div>
+                        )}
+
+                        {m.text && <p className="whitespace-pre-wrap break-words leading-snug px-1">{m.text}</p>}
+
+                        <div className="flex items-center justify-end gap-1 mt-0.5 px-1">
+                          {m.editedAt && <span className="text-[10px] italic text-white/55">Edited</span>}
+                          <span className="text-[10px] text-white/65 tabular-nums">
+                            {new Date(m.createdAt).toLocaleTimeString([], {
+                              hour: 'numeric',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          {isMine && (
+                            <CheckCheck
+                              className={`w-3.5 h-3.5 ${isRead ? 'text-[#53bdeb]' : 'text-[#8696a0]'}`}
+                            />
+                          )}
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[12.5px] font-semibold truncate">
-                            {m.mediaName || 'Document'}
-                          </p>
-                          <p className="text-[10.5px] text-white/60">{formatFileSize(m.mediaSize)}</p>
-                        </div>
-                        <a
-                          href={m.mediaDataUrl}
-                          download={m.mediaName || 'file'}
-                          className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white shrink-0"
-                          title="Download file"
-                        >
-                          <Download className="w-4 h-4" />
-                        </a>
-                      </div>
+                      </>
                     )}
-
-                    {m.text && (
-                      <p className="whitespace-pre-wrap break-words leading-snug px-1">{m.text}</p>
-                    )}
-                    <div className="flex items-center justify-end gap-1 mt-0.5 px-1">
-                      <span className="text-[10px] text-white/65 tabular-nums">
-                        {new Date(m.createdAt).toLocaleTimeString([], {
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                      {isMine && (
-                        <CheckCheck
-                          className={`w-3.5 h-3.5 ${isRead ? 'text-[#53bdeb]' : 'text-[#8696a0]'}`}
-                        />
-                      )}
-                    </div>
                   </div>
                 </div>
               );
@@ -2117,6 +3140,38 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
             <span>{chatError}</span>
             <button type="button" onClick={() => setChatError(null)} className="cursor-pointer">
               <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Reply / Edit Banner */}
+        {(replyingToMsg || editingMsg) && (
+          <div className="mx-4 mb-1 px-3 py-2 rounded-xl bg-[#1f2c34] border-l-4 border-[#25d366] flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold text-[#25d366]">
+                {editingMsg
+                  ? 'Editing message'
+                  : replyingToMsg?.senderPhone === activePhone
+                    ? 'Replying to You'
+                    : `Replying to ${getContactDisplay(replyingToMsg!.senderPhone).title}`}
+              </p>
+              <p className="text-[12px] text-white/80 truncate">
+                {editingMsg
+                  ? editingMsg.text
+                  : replyingToMsg?.text ||
+                    (replyingToMsg?.mediaType === 'audio' ? 'Voice message' : 'Attachment')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setReplyingToMsg(null);
+                setEditingMsg(null);
+                if (editingMsg) setComposerText('');
+              }}
+              className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
@@ -2137,56 +3192,144 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
           </div>
         )}
 
-        {/* Input bar with generous bezel-safe bottom & left padding */}
-        <div className="px-4 pb-7 pt-2 flex items-center gap-2 shrink-0 bg-[#0b141a]">
-          <div className="flex-1 bg-[#202c33] rounded-full px-3.5 py-2 flex items-center gap-2.5 min-w-0">
+        {/* Input bar OR Active Voice Note Recorder */}
+        {isRecordingVoice ? (
+          <div className="px-4 pb-7 pt-2 flex items-center gap-2 shrink-0 bg-[#0b141a]">
+            <div className="flex-1 bg-[#202c33] rounded-full px-4 py-2.5 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => stopVoiceRecording(true)}
+                className="text-rose-400 hover:text-rose-300 cursor-pointer"
+                title="Cancel"
+              >
+                <Trash2 className="w-5 h-5" />
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+                <span className="text-[14.5px] font-mono text-white tabular-nums">
+                  {formatDurationSec(voiceRecSeconds)}
+                </span>
+              </div>
+              <span className="text-[11px] text-[#8696a0]">Recording...</span>
+            </div>
             <button
               type="button"
-              onClick={() => setShowEmojiPicker((v) => !v)}
-              className={`shrink-0 cursor-pointer transition ${
-                showEmojiPicker ? 'text-[#25d366]' : 'text-[#8696a0] hover:text-white'
-              }`}
-              title="Emoji"
+              onClick={() => stopVoiceRecording(false)}
+              className="w-11 h-11 rounded-full bg-[#25d366] text-[#0b141a] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition"
+              title="Send voice note"
             >
-              <Smile className="w-5 h-5" />
-            </button>
-            <input
-              type="text"
-              value={composerText}
-              onChange={(e) => setComposerText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void handleSend();
-              }}
-              placeholder={sendingMedia ? 'Sending attachment...' : 'Message'}
-              className="flex-1 bg-transparent text-[14.5px] text-white placeholder:text-[#8696a0] focus:outline-none min-w-0"
-            />
-            <button
-              type="button"
-              disabled={sendingMedia}
-              onClick={() => chatFileInputRef.current?.click()}
-              className="text-[#8696a0] hover:text-white shrink-0 cursor-pointer"
-              title="Attach file"
-            >
-              <Paperclip className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              disabled={sendingMedia}
-              onClick={() => chatPhotoInputRef.current?.click()}
-              className="text-[#8696a0] hover:text-white shrink-0 cursor-pointer"
-              title="Send photo"
-            >
-              <Camera className="w-5 h-5" />
+              <Send className="w-5 h-5" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleSend()}
-            className="w-11 h-11 rounded-full bg-[#25d366] text-[#0b141a] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition"
-          >
-            <Send className="w-5 h-5" />
-          </button>
-        </div>
+        ) : (
+          <div className="px-4 pb-7 pt-2 flex items-center gap-2 shrink-0 bg-[#0b141a]">
+            <div className="flex-1 bg-[#202c33] rounded-full px-3.5 py-2 flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowEmojiPicker((v) => !v)}
+                className={`shrink-0 cursor-pointer transition ${
+                  showEmojiPicker ? 'text-[#25d366]' : 'text-[#8696a0] hover:text-white'
+                }`}
+                title="Emoji"
+              >
+                <Smile className="w-5 h-5" />
+              </button>
+              <input
+                type="text"
+                value={composerText}
+                onChange={(e) => setComposerText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleSend();
+                }}
+                placeholder={sendingMedia ? 'Sending...' : 'Message'}
+                className="flex-1 bg-transparent text-[14.5px] text-white placeholder:text-[#8696a0] focus:outline-none min-w-0"
+              />
+              {!editingMsg && (
+                <>
+                  <button
+                    type="button"
+                    disabled={sendingMedia}
+                    onClick={() => chatFileInputRef.current?.click()}
+                    className="text-[#8696a0] hover:text-white shrink-0 cursor-pointer"
+                    title="Attach file"
+                  >
+                    <Paperclip className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sendingMedia}
+                    onClick={() => chatPhotoInputRef.current?.click()}
+                    className="text-[#8696a0] hover:text-white shrink-0 cursor-pointer"
+                    title="Send photo"
+                  >
+                    <Camera className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+            </div>
+            {composerText.trim() || editingMsg ? (
+              <button
+                type="button"
+                onClick={() => void handleSend()}
+                className="w-11 h-11 rounded-full bg-[#25d366] text-[#0b141a] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition"
+              >
+                {editingMsg ? <Check className="w-5 h-5 stroke-[2.5]" /> : <Send className="w-5 h-5" />}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={sendingMedia}
+                onClick={() => void startVoiceRecording()}
+                className="w-11 h-11 rounded-full bg-[#25d366] text-[#0b141a] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition"
+                title="Record voice note"
+              >
+                <Mic className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Delete Message Confirmation Dialog (matches Screenshot_20261225-155740.png!) */}
+        {deleteDialogMsg && (
+          <div className="absolute inset-0 z-50 bg-black/70 flex items-center justify-center p-5">
+            <div className="bg-[#1f2c34] rounded-3xl p-6 w-full max-w-[300px] shadow-2xl border border-white/10">
+              <p className="text-[15.5px] text-zinc-200 mb-6">Delete message?</p>
+              <div className="flex flex-col items-end gap-4">
+                {canDeleteForEveryone(deleteDialogMsg) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteWaMessageForEveryone(deleteDialogMsg.id, chatId);
+                      setDeleteDialogMsg(null);
+                      setSelectedMsg(null);
+                    }}
+                    className="text-[14.5px] font-semibold text-rose-400 hover:text-rose-300 cursor-pointer"
+                  >
+                    Delete for everyone
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteWaMessageForMe(deleteDialogMsg.id, activePhone);
+                    setDeleteDialogMsg(null);
+                    setSelectedMsg(null);
+                  }}
+                  className="text-[14.5px] font-semibold text-rose-400 hover:text-rose-300 cursor-pointer"
+                >
+                  Delete for me
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteDialogMsg(null)}
+                  className="text-[14.5px] font-semibold text-[#25d366] hover:text-[#20c25d] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Fullscreen Image Lightbox */}
         {imageLightboxUrl && (
@@ -2219,7 +3362,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
   }
 
   // =========================================================================
-  // SETTINGS SCREEN (Privacy, Bubbles, WhatsApp Plus & 20 Custom Icons)
+  // SETTINGS SCREEN (25k/day Plus Subscription, Renew Button, 20 Custom Icons)
   // =========================================================================
   if (screen === 'settings' || tab === 'tools') {
     const showOnline = me?.showOnlineStatus !== false;
@@ -2255,21 +3398,35 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       }
     };
 
-    const handleBuyPlus = async () => {
+    const handleBuyOrRenewPlus = async () => {
       if (!activePhone) return;
       setPlusProcessing(true);
       setSettingsErr(null);
-      const res = await purchaseWaPlusSubscription(activePhone, me?.name);
+      const isRenewal = plusState === 'grace' || plusState === 'expired' || plusState === 'active';
+      const res = await purchaseWaPlusSubscription(activePhone, me?.name, isRenewal);
       setPlusProcessing(false);
       setPlusConfirmOpen(false);
       if (res.ok) {
-        setLocalPlusActive(true);
-        setSettingsMsg('WhatsApp Plus activated! Verified badge & 20 icons unlocked.');
+        setPlusState('active');
+        setSettingsMsg(
+          isRenewal
+            ? 'WhatsApp Plus renewed for 24 hours!'
+            : 'WhatsApp Plus activated! Verified badge & 20 icons unlocked.'
+        );
         setTimeout(() => setSettingsMsg(null), 3500);
       } else {
-        setSettingsErr(res.error || 'Could not activate WhatsApp Plus.');
+        setSettingsErr(res.error || 'Could not process WhatsApp Plus payment.');
       }
     };
+
+    const plusSubtitle =
+      plusState === 'active'
+        ? `Active • Renews ${plusMeta ? new Date(plusMeta.expiresAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'tomorrow'}`
+        : plusState === 'grace'
+          ? `2h grace extension • Ends ${plusMeta ? new Date(plusMeta.graceEndsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'soon'}`
+          : plusState === 'expired'
+            ? 'Expired • Resubscribe to restore badge & icons'
+            : `₦${WA_PLUS_PRICE_NGN.toLocaleString()}/day • Blue badge & 20 custom icons`;
 
     return (
       <div className="h-full w-full bg-[#0b141a] text-[#e9edef] flex flex-col select-none relative">
@@ -2288,20 +3445,9 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-5 space-y-5 pb-10">
-          {/* Profile header */}
           <div className="flex flex-col items-center">
-            <input
-              ref={settingsAvatarRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleSettingsPhoto}
-            />
-            <button
-              type="button"
-              onClick={() => settingsAvatarRef.current?.click()}
-              className="relative cursor-pointer"
-            >
+            <input ref={settingsAvatarRef} type="file" accept="image/*" className="hidden" onChange={handleSettingsPhoto} />
+            <button type="button" onClick={() => settingsAvatarRef.current?.click()} className="relative cursor-pointer">
               <WaAvatar photoUrl={me?.avatarDataUrl} label={me?.name} size="xl" />
               <div className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#25d366] text-[#0b141a] flex items-center justify-center">
                 <Camera className="w-4 h-4" />
@@ -2314,7 +3460,6 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
             <p className="text-xs font-mono text-[#00a884]">{me?.displayPhone}</p>
           </div>
 
-          {/* Display name */}
           <div className="bg-[#182229] rounded-2xl p-4 space-y-2.5 border border-white/5">
             <label className="text-xs text-[#8696a0] font-semibold">Display Name</label>
             <input
@@ -2335,9 +3480,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                 <Check className="w-3.5 h-3.5" /> {settingsMsg}
               </p>
             )}
-            {settingsErr && (
-              <p className="text-xs text-rose-300 text-center">{settingsErr}</p>
-            )}
+            {settingsErr && <p className="text-xs text-rose-300 text-center">{settingsErr}</p>}
           </div>
 
           {/* Privacy Settings */}
@@ -2346,7 +3489,6 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
               <Shield className="w-4 h-4 text-[#25d366]" />
               <span>Privacy</span>
             </div>
-
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-[13.5px] font-medium text-white">Last seen &amp; online</p>
@@ -2359,14 +3501,9 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   showOnline ? 'bg-[#25d366]' : 'bg-[#374248]'
                 }`}
               >
-                <div
-                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                    showOnline ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
+                <div className={`w-5 h-5 rounded-full bg-white transition-transform ${showOnline ? 'translate-x-5' : 'translate-x-0'}`} />
               </button>
             </div>
-
             <div className="flex items-center justify-between gap-3 pt-1 border-t border-white/5">
               <div>
                 <p className="text-[13.5px] font-medium text-white">Read receipts</p>
@@ -2379,11 +3516,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   readReceipts ? 'bg-[#25d366]' : 'bg-[#374248]'
                 }`}
               >
-                <div
-                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                    readReceipts ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
+                <div className={`w-5 h-5 rounded-full bg-white transition-transform ${readReceipts ? 'translate-x-5' : 'translate-x-0'}`} />
               </button>
             </div>
           </div>
@@ -2406,43 +3539,50 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                       setSelectedBubbleId(th.id);
                     }}
                     className={`p-2 rounded-xl border text-center flex flex-col items-center gap-1.5 cursor-pointer transition ${
-                      active
-                        ? 'border-[#25d366] bg-[#25d366]/10'
-                        : 'border-white/10 bg-[#202c33]/60 hover:bg-[#202c33]'
+                      active ? 'border-[#25d366] bg-[#25d366]/10' : 'border-white/10 bg-[#202c33]/60 hover:bg-[#202c33]'
                     }`}
                   >
-                    <span
-                      className="w-7 h-5 rounded-lg rounded-tr-sm shadow-sm block"
-                      style={{ backgroundColor: th.sentBg }}
-                    />
-                    <span className="text-[9.5px] font-medium text-zinc-200 truncate w-full">
-                      {th.name.split(' ')[0]}
-                    </span>
+                    <span className="w-7 h-5 rounded-lg rounded-tr-sm shadow-sm block" style={{ backgroundColor: th.sentBg }} />
+                    <span className="text-[9.5px] font-medium text-zinc-200 truncate w-full">{th.name.split(' ')[0]}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* WhatsApp Plus Subscription Card */}
-          <div className="bg-gradient-to-br from-[#102b24] via-[#16222a] to-[#0f172a] rounded-2xl p-4 border border-[#25d366]/30 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Crown className="w-5 h-5 text-amber-400" />
-                <div>
-                  <p className="text-[14.5px] font-bold text-white flex items-center gap-1">
-                    WhatsApp Plus
-                    {isPlusActive && <VerifiedBadge className="w-4 h-4" />}
-                  </p>
-                  <p className="text-[11px] text-[#8696a0]">
-                    {isPlusActive
-                      ? 'Active • Blue badge & 20 custom icons unlocked'
-                      : `₦${WA_PLUS_PRICE_NGN.toLocaleString()} • Blue badge & 20 custom app icons`}
-                  </p>
-                </div>
+          {/* WhatsApp Plus Subscription (₦25,000/day) */}
+          <div
+            className={`rounded-2xl p-4 border space-y-3 ${
+              plusState === 'grace'
+                ? 'bg-gradient-to-br from-amber-950/60 via-[#1b1f26] to-[#0f172a] border-amber-400/50'
+                : 'bg-gradient-to-br from-[#102b24] via-[#16222a] to-[#0f172a] border-[#25d366]/30'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <Crown className={`w-5 h-5 shrink-0 ${plusState === 'grace' ? 'text-amber-300' : 'text-amber-400'}`} />
+              <div className="min-w-0">
+                <p className="text-[14.5px] font-bold text-white flex items-center gap-1">
+                  WhatsApp Plus
+                  {isPlusActive && <VerifiedBadge className="w-4 h-4" />}
+                </p>
+                <p className={`text-[11px] ${plusState === 'grace' ? 'text-amber-200' : 'text-[#8696a0]'}`}>
+                  {plusSubtitle}
+                </p>
               </div>
             </div>
-            {!isPlusActive && (
+
+            {plusState === 'grace' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsErr(null);
+                  setPlusConfirmOpen(true);
+                }}
+                className="w-full py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-[#0b141a] font-bold text-sm cursor-pointer active:scale-[0.98] transition"
+              >
+                Renew Now — ₦{WA_PLUS_PRICE_NGN.toLocaleString()}/day
+              </button>
+            ) : !isPlusActive ? (
               <button
                 type="button"
                 onClick={() => {
@@ -2451,12 +3591,25 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                 }}
                 className="w-full py-2.5 rounded-full bg-[#25d366] hover:bg-[#20c25d] text-[#0b141a] font-bold text-sm cursor-pointer active:scale-[0.98] transition"
               >
-                Subscribe — ₦{WA_PLUS_PRICE_NGN.toLocaleString()}
+                {plusState === 'expired'
+                  ? `Renew — ₦${WA_PLUS_PRICE_NGN.toLocaleString()}/day`
+                  : `Subscribe — ₦${WA_PLUS_PRICE_NGN.toLocaleString()}/day`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsErr(null);
+                  setPlusConfirmOpen(true);
+                }}
+                className="w-full py-2 rounded-full bg-white/10 hover:bg-white/15 text-white font-semibold text-xs cursor-pointer"
+              >
+                Extend / Renew (+24h) — ₦{WA_PLUS_PRICE_NGN.toLocaleString()}
               </button>
             )}
           </div>
 
-          {/* 20 Custom App Icons — ONLY SHOWN IF SUBSCRIBED TO WHATSAPP PLUS */}
+          {/* 20 Custom App Icons — ONLY visible while subscribed / grace */}
           {isPlusActive && (
             <div className="bg-[#182229] rounded-2xl p-4 space-y-3 border border-[#25d366]/25">
               <div className="flex items-center justify-between">
@@ -2475,9 +3628,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                         setSelectedIconId(ic.id);
                       }}
                       className={`p-1.5 rounded-xl flex flex-col items-center gap-1 cursor-pointer border transition ${
-                        selected
-                          ? 'border-[#25d366] bg-[#25d366]/10'
-                          : 'border-transparent hover:bg-white/5'
+                        selected ? 'border-[#25d366] bg-[#25d366]/10' : 'border-transparent hover:bg-white/5'
                       }`}
                     >
                       <div
@@ -2488,9 +3639,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                           boxShadow: ic.ringColor ? `inset 0 0 0 2px ${ic.ringColor}` : undefined,
                         }}
                       >
-                        {ic.glow && (
-                          <div className="absolute inset-0 pointer-events-none" style={{ background: ic.glow }} />
-                        )}
+                        {ic.glow && <div className="absolute inset-0 pointer-events-none" style={{ background: ic.glow }} />}
                         <svg viewBox="0 0 36 36" className="w-6.5 h-6.5 relative z-10" fill="none">
                           <path
                             d="M18 4C10.268 4 4 10.02 4 17.445C4 20.14 4.828 22.65 6.245 24.75L4.55 31L11.02 29.34C13.09 30.52 15.48 31.19 18 31.19C25.732 31.19 32 25.17 32 17.745C32 10.32 25.732 4 18 4Z"
@@ -2504,15 +3653,10 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                           />
                         </svg>
                         {ic.accentDot && (
-                          <span
-                            className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full"
-                            style={{ backgroundColor: ic.accentDot }}
-                          />
+                          <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full" style={{ backgroundColor: ic.accentDot }} />
                         )}
                       </div>
-                      <span className="text-[9px] text-zinc-300 truncate w-full text-center">
-                        {ic.name}
-                      </span>
+                      <span className="text-[9px] text-zinc-300 truncate w-full text-center">{ic.name}</span>
                     </button>
                   );
                 })}
@@ -2543,8 +3687,10 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   <Crown className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="text-[16px] font-bold text-white">Upgrade to Plus</h3>
-                  <p className="text-xs text-[#8696a0]">Paid via MoniPay balance</p>
+                  <h3 className="text-[16px] font-bold text-white">
+                    {isPlusActive ? 'Renew WhatsApp Plus' : 'Upgrade to Plus'}
+                  </h3>
+                  <p className="text-xs text-[#8696a0]">24-hour daily plan • MoniPay</p>
                 </div>
               </div>
               <ul className="space-y-1.5 text-[12.5px] text-zinc-200">
@@ -2554,12 +3700,13 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                 <li className="flex items-center gap-2">
                   <Palette className="w-4 h-4 text-[#25d366]" /> 20 custom WhatsApp app icons
                 </li>
+                <li className="flex items-center gap-2 text-[#8696a0] text-[11px]">
+                  Email reminders sent 4h before expiry &amp; during 2h grace period.
+                </li>
               </ul>
               <div className="bg-[#0b141a] rounded-xl px-4 py-3 flex items-center justify-between text-sm">
-                <span className="text-[#8696a0]">Total</span>
-                <span className="font-bold text-white tabular-nums">
-                  ₦{WA_PLUS_PRICE_NGN.toLocaleString()}.00
-                </span>
+                <span className="text-[#8696a0]">Total (1 day)</span>
+                <span className="font-bold text-white tabular-nums">₦{WA_PLUS_PRICE_NGN.toLocaleString()}.00</span>
               </div>
               <div className="flex gap-2.5">
                 <button
@@ -2572,10 +3719,10 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                 <button
                   type="button"
                   disabled={plusProcessing}
-                  onClick={() => void handleBuyPlus()}
+                  onClick={() => void handleBuyOrRenewPlus()}
                   className="flex-1 py-2.5 rounded-full bg-[#25d366] text-[#0b141a] font-bold text-sm cursor-pointer disabled:opacity-50"
                 >
-                  {plusProcessing ? 'Paying...' : 'Pay Now'}
+                  {plusProcessing ? 'Paying...' : isPlusActive ? 'Renew Now' : 'Pay Now'}
                 </button>
               </div>
             </div>
@@ -2605,9 +3752,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                 <div className={`px-4 py-1 rounded-full ${active ? 'bg-[#103629]' : ''}`}>
                   <Icon className={`w-5 h-5 ${active ? 'text-[#25d366]' : 'text-[#8696a0]'}`} />
                 </div>
-                <span className={`text-[11px] font-semibold ${active ? 'text-white' : 'text-[#8696a0]'}`}>
-                  {item.label}
-                </span>
+                <span className={`text-[11px] font-semibold ${active ? 'text-white' : 'text-[#8696a0]'}`}>{item.label}</span>
               </button>
             );
           })}
@@ -2629,7 +3774,6 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
 
   return (
     <div className="h-full w-full bg-[#0b141a] text-[#e9edef] flex flex-col select-none relative">
-      {/* Header */}
       <div className="pt-11 pb-2.5 px-4 flex items-center justify-between shrink-0 relative">
         <h1 className="text-[22px] font-bold text-white tracking-tight">
           {tab === 'updates' ? 'Updates' : tab === 'calls' ? 'Calls' : 'WhatsApp'}
@@ -2677,7 +3821,6 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         )}
       </div>
 
-      {/* Search bar (Chats tab only) */}
       {tab === 'chats' && (
         <div className="px-4 pb-3 shrink-0">
           <div className="bg-[#202c33] rounded-full px-4 py-2.5 flex items-center gap-2.5">
@@ -2693,15 +3836,12 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         </div>
       )}
 
-      {/* Content */}
       <div className="flex-1 overflow-y-auto px-2 pb-20">
         {tab === 'chats' ? (
           visibleChats.length === 0 ? (
             <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center px-6">
               <p className="text-sm font-semibold text-zinc-300">No chats yet</p>
-              <p className="text-xs text-[#8696a0] mt-1">
-                Tap the green button below to message someone on WhatsApp.
-              </p>
+              <p className="text-xs text-[#8696a0] mt-1">Tap the green button below to message someone on WhatsApp.</p>
             </div>
           ) : (
             <div>
@@ -2725,27 +3865,16 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                           <p className="text-[15.5px] font-semibold text-white truncate">{info.title}</p>
                           {info.isVerified && <VerifiedBadge className="w-3.5 h-3.5" />}
                         </div>
-                        <span
-                          className={`text-[11px] shrink-0 tabular-nums ${
-                            unread > 0 ? 'text-[#25d366] font-semibold' : 'text-[#8696a0]'
-                          }`}
-                        >
+                        <span className={`text-[11px] shrink-0 tabular-nums ${unread > 0 ? 'text-[#25d366] font-semibold' : 'text-[#8696a0]'}`}>
                           {c.lastMessageAt
-                            ? new Date(c.lastMessageAt).toLocaleTimeString([], {
-                                hour: 'numeric',
-                                minute: '2-digit',
-                              })
+                            ? new Date(c.lastMessageAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
                             : ''}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         <p className="text-[13px] text-[#8696a0] truncate flex items-center gap-1">
                           {sentByMe && (
-                            <CheckCheck
-                              className={`w-3.5 h-3.5 shrink-0 ${
-                                isLastRead ? 'text-[#53bdeb]' : 'text-[#8696a0]'
-                              }`}
-                            />
+                            <CheckCheck className={`w-3.5 h-3.5 shrink-0 ${isLastRead ? 'text-[#53bdeb]' : 'text-[#8696a0]'}`} />
                           )}
                           <span className="truncate">{c.lastMessageText}</span>
                         </p>
@@ -2766,8 +3895,6 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         ) : (
           <div className="px-2 space-y-4 pt-1">
             <p className="px-2 text-[14px] font-semibold text-white">Status</p>
-
-            {/* My Status Row */}
             <div className="px-2 py-2 flex items-center justify-between gap-3 hover:bg-white/5 rounded-xl">
               <button
                 type="button"
@@ -2799,9 +3926,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   <p className="text-[15.5px] font-semibold text-white">My status</p>
                   <p className="text-[12.5px] text-[#8696a0] truncate">
                     {myStatuses.length > 0
-                      ? `${myStatuses.length} active • ${formatStatusRelativeTime(
-                          myStatuses[myStatuses.length - 1].createdAt
-                        )}`
+                      ? `${myStatuses.length} active • ${formatStatusRelativeTime(myStatuses[myStatuses.length - 1].createdAt)}`
                       : 'Tap to add status update'}
                   </p>
                 </div>
@@ -2826,7 +3951,6 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
               </div>
             </div>
 
-            {/* Recent Updates */}
             <div className="px-2 pt-2">
               <p className="text-[12px] font-semibold text-[#8696a0] mb-2">Recent updates</p>
               {peerStatusGroups.length === 0 ? (
@@ -2871,7 +3995,6 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         )}
       </div>
 
-      {/* Floating Action Button */}
       {tab === 'chats' ? (
         <button
           type="button"
@@ -2902,7 +4025,6 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
         </div>
       ) : null}
 
-      {/* Bottom Nav Bar */}
       <div className="bg-[#0b141a] border-t border-white/5 px-4 pt-2 pb-6 flex justify-around shrink-0">
         {[
           { id: 'chats' as const, label: 'Chats', icon: MessageSquarePlus },
@@ -2927,9 +4049,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
                   </span>
                 )}
               </div>
-              <span className={`text-[11px] font-semibold ${active ? 'text-white' : 'text-[#8696a0]'}`}>
-                {item.label}
-              </span>
+              <span className={`text-[11px] font-semibold ${active ? 'text-white' : 'text-[#8696a0]'}`}>{item.label}</span>
             </button>
           );
         })}

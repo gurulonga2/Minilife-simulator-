@@ -877,13 +877,15 @@ export function startSyntheticScreenRecorder(
     | (MediaStreamTrack & { requestFrame?: () => void })
     | undefined;
 
-  // Prefer VP8/VP9 WebM first: universally reliable with canvas.captureStream across Chrome/Android/Desktop
+  // Prefer native MP4 (H.264) first so videos play cleanly in mobile Gallery / Photos apps
   const mimeOptions = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4;codecs=avc1',
+    'video/mp4',
     'video/webm;codecs=vp8',
     'video/webm;codecs=vp9',
     'video/webm',
-    'video/mp4;codecs=avc1.42E01E',
-    'video/mp4',
   ];
   const chosenMimeType =
     mimeOptions.find((t) => {
@@ -895,7 +897,7 @@ export function startSyntheticScreenRecorder(
     }) || '';
 
   const recorderOptions: MediaRecorderOptions = {
-    videoBitsPerSecond: 1_200_000,
+    videoBitsPerSecond: 1_500_000,
   };
   if (chosenMimeType) {
     recorderOptions.mimeType = chosenMimeType;
@@ -919,8 +921,36 @@ export function startSyntheticScreenRecorder(
   let cleanedUp = false;
   let hasDrawnFrame = false;
   let inFlight = false;
+  let useHtml2CanvasOnly = false;
   let loopTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  const isCanvasMostlyBlank = (c: HTMLCanvasElement): boolean => {
+    try {
+      const sampleCtx = c.getContext('2d');
+      if (!sampleCtx || c.width === 0 || c.height === 0) return true;
+      const pts: Array<[number, number]> = [
+        [0.2, 0.2],
+        [0.5, 0.2],
+        [0.5, 0.5],
+        [0.8, 0.5],
+        [0.5, 0.8],
+      ];
+      let nonBlack = 0;
+      for (const [px, py] of pts) {
+        const d = sampleCtx.getImageData(
+          Math.floor(c.width * px),
+          Math.floor(c.height * py),
+          1,
+          1
+        ).data;
+        if (d[3] > 20 && (d[0] > 8 || d[1] > 8 || d[2] > 8)) nonBlack++;
+      }
+      return nonBlack === 0;
+    } catch {
+      return false;
+    }
+  };
 
   const cleanup = () => {
     if (cleanedUp) return;
@@ -955,7 +985,7 @@ export function startSyntheticScreenRecorder(
   };
 
   recorder.onstop = () => {
-    const finalMime = recorder.mimeType || chosenMimeType || 'video/webm';
+    const finalMime = recorder.mimeType || chosenMimeType || 'video/mp4';
     const blob =
       chunks.length > 0 ? new Blob(chunks, { type: finalMime }) : null;
     cleanup();
@@ -966,6 +996,35 @@ export function startSyntheticScreenRecorder(
     }
   };
 
+  const renderWithHtml2Canvas = async (
+    framePrepared: PreparedCaptureViewport
+  ): Promise<HTMLCanvasElement | null> => {
+    return withCaptureTimeout(
+      html2canvas(targetEl, {
+        scale: RECORDING_SCALE,
+        logging: false,
+        removeContainer: true,
+        useCORS: true,
+        allowTaint: false,
+        imageTimeout: 1200,
+        backgroundColor: '#09090b',
+        ignoreElements: (el) => !shouldIncludeCaptureNode(el, true, false),
+        onclone: (_clonedDoc, clonedEl) => {
+          if (clonedEl instanceof HTMLElement) {
+            clonedEl.style.removeProperty('-webkit-mask-image');
+            clonedEl.style.removeProperty('mask-image');
+            clonedEl.style.removeProperty('clip-path');
+            clonedEl.style.transform = 'none';
+            clonedEl.style.borderRadius = '0px';
+            clonedEl.style.transition = 'none';
+            applyPreparedViewportToClone(clonedEl, framePrepared.records);
+          }
+        },
+      }),
+      2600
+    );
+  };
+
   const renderFrameOnce = async () => {
     if (inFlight || stopped) return;
     inFlight = true;
@@ -973,40 +1032,55 @@ export function startSyntheticScreenRecorder(
     let framePrepared: PreparedCaptureViewport | null = null;
 
     try {
-      framePrepared = prepareCaptureViewport(targetEl, false);
-      try {
-        frameCanvas = await withCaptureTimeout(
-          domToCanvas(
-            targetEl,
-            buildModernScreenshotOptions(
-              cssWidth,
-              cssHeight,
-              RECORDING_SCALE,
-              false,
-              true,
-              framePrepared.records,
-              false
-            )
-          ),
-          2200
-        );
-      } catch {
-        // Retry stripping cross-origin external images if CORS tainted or timed out
-        frameCanvas = await withCaptureTimeout(
-          domToCanvas(
-            targetEl,
-            buildModernScreenshotOptions(
-              cssWidth,
-              cssHeight,
-              RECORDING_SCALE,
-              true,
-              true,
-              framePrepared.records,
-              false
-            )
-          ),
-          2200
-        );
+      framePrepared = prepareCaptureViewport(targetEl, true, false);
+      if (!useHtml2CanvasOnly) {
+        try {
+          frameCanvas = await withCaptureTimeout(
+            domToCanvas(
+              targetEl,
+              buildModernScreenshotOptions(
+                cssWidth,
+                cssHeight,
+                RECORDING_SCALE,
+                false,
+                true,
+                framePrepared.records,
+                false
+              )
+            ),
+            2000
+          );
+          if (!frameCanvas || isCanvasMostlyBlank(frameCanvas)) {
+            releaseCanvasMemory(frameCanvas);
+            frameCanvas = null;
+            useHtml2CanvasOnly = true;
+          }
+        } catch {
+          useHtml2CanvasOnly = true;
+        }
+      }
+
+      if (!frameCanvas && !stopped) {
+        try {
+          frameCanvas = await renderWithHtml2Canvas(framePrepared);
+        } catch {
+          // Final attempt: modern-screenshot stripping external images
+          frameCanvas = await withCaptureTimeout(
+            domToCanvas(
+              targetEl,
+              buildModernScreenshotOptions(
+                cssWidth,
+                cssHeight,
+                RECORDING_SCALE,
+                true,
+                true,
+                framePrepared.records,
+                false
+              )
+            ),
+            2000
+          );
+        }
       }
 
       if (!stopped && frameCanvas && frameCanvas.width > 0 && frameCanvas.height > 0) {

@@ -1397,16 +1397,19 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
       syntheticRecorderRef.current = startSyntheticScreenRecorder(
         targetEl,
         (blob, mimeType) => {
-          const fileExt = mimeType.includes('webm') ? 'webm' : 'mp4';
-          const objectUrl = URL.createObjectURL(blob);
+          const isWebmOnly = mimeType.includes('webm') && !mimeType.includes('mp4');
+          const fileExt = isWebmOnly ? 'webm' : 'mp4';
+          const outMime = isWebmOnly ? mimeType : 'video/mp4';
+          const finalBlob = blob.type === outMime ? blob : new Blob([blob], { type: outMime });
+          const objectUrl = URL.createObjectURL(finalBlob);
           triggerFileDownload(objectUrl, `screenrecord-${Date.now()}.${fileExt}`);
           setTimeout(() => {
             URL.revokeObjectURL(objectUrl);
           }, 15000);
-          showTemporaryMediaNotice('Screen recording saved.');
+          showTemporaryMediaNotice(`Screen recording saved (.${fileExt.toUpperCase()}).`);
           pushSystemNotification({
             title: 'Screen Recording',
-            messagePreview: `Saved video (${Math.max(1, Math.round(blob.size / 1024))} KB).`,
+            messagePreview: `Saved ${fileExt.toUpperCase()} video (${Math.max(1, Math.round(finalBlob.size / 1024))} KB).`,
             timestamp: formatSimClockTime(getSimulatedTime()),
           });
         },
@@ -2068,17 +2071,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               ...getWallpaperStyle(effectiveWallpaper),
               transition: 'background 0.42s cubic-bezier(0.22, 1, 0.36, 1)',
               isolation: 'isolate',
-              transform: 'translateZ(0)',
-              contain: 'layout paint',
-              clipPath: isSamsungZFold8
-                ? 'inset(0 round 12px)'
-                : isIPhone18Pro
-                  ? 'inset(0 round 65px)'
-                  : isGenericAndroid
-                    ? 'inset(0 round 34px)'
-                    : isModernShell
-                      ? 'inset(0 round 57px)'
-                      : 'inset(0 round 55px)',
+              overflow: 'hidden',
             }}
           >
             {/* Samsung Z Fold 8 Fold/Unfold Black-Screen-Emerge Animation Overlay */}
