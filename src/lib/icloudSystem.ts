@@ -317,14 +317,6 @@ export const RESETTABLE_APP_GROUPS: ResettableAppGroup[] = [
     exactKeys: [],
   },
   {
-    id: 'shopwithscrip',
-    name: 'ShopWithScrip',
-    category: 'Shopping',
-    description: 'Gift card accounts & delivered e-codes',
-    prefixes: ['shopwithscrip_'],
-    exactKeys: [],
-  },
-  {
     id: 'facebook',
     name: 'Facebook',
     category: 'Social',

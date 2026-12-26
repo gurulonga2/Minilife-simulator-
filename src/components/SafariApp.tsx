@@ -17,7 +17,7 @@ interface SafariAppProps {
 
 export interface LogListing {
   id: string;
-  platform: 'Ferizon' | 'ShopWithScrip';
+  platform: 'Ferizon';
   accountType: string;
   balance: number;
   price: number;
@@ -202,13 +202,19 @@ export const SafariApp: React.FC<SafariAppProps> = ({
   }, []);
 
   // Category filter for Logs Portal
-  const [categoryFilter, setCategoryFilter] = useState<'All' | 'Ferizon' | 'ShopWithScrip'>('All');
+  const [categoryFilter, setCategoryFilter] = useState<'All' | 'Ferizon'>('All');
 
-  // Logs inventory persistence
+  // Logs inventory persistence (purges any removed platforms)
   const [logListings, setLogListings] = useState<LogListing[]>(() => {
     const saved = localStorage.getItem('safari_log_listings_v1');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const filtered = parsed.filter((l: any) => l && l.platform === 'Ferizon');
+          if (filtered.length > 0) return filtered;
+        }
+      } catch (e) {}
     }
     // Generate initial 30 listings
     return generateInitialLogs();
@@ -228,8 +234,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
   }
 
   function createNewLogItem(indexOffset = 0): LogListing {
-    const isFerizon = Math.random() > 0.5;
-    const platform = isFerizon ? 'Ferizon' : 'ShopWithScrip';
+    const platform: 'Ferizon' = 'Ferizon';
     const isHighTier = Math.random() > 0.5;
     
     // Balance and price rules
@@ -246,7 +251,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
     // 20% secret scam probability
     const isScam = Math.random() < 0.20;
 
-    const prefix = isFerizon ? 'fer_usr' : 'scrip_vip';
+    const prefix = 'fer_usr';
     const randomNum = Math.floor(1000 + Math.random() * 9000);
     const username = `${prefix}_${randomNum}@domain.com`;
 
@@ -505,7 +510,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
     });
 
     if (!isScam) {
-      // Store credentials into localStorage for Ferizon / ShopWithScrip login authentication!
+      // Store credentials into localStorage for Ferizon login authentication!
       const existingStr = localStorage.getItem('purchased_log_accounts') || '[]';
       let existing: any[] = [];
       try { existing = JSON.parse(existingStr); } catch (e) {}
@@ -524,14 +529,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
 
       // If account was previously terminated, remove from platform terminated lists
       const userLower = username.toLowerCase().trim();
-      if (platform === 'ShopWithScrip') {
-        const termStr = localStorage.getItem('shopwithscrip_terminated_accounts') || '[]';
-        try {
-          let termArr: string[] = JSON.parse(termStr);
-          termArr = termArr.filter((u: string) => u.toLowerCase().trim() !== userLower);
-          localStorage.setItem('shopwithscrip_terminated_accounts', JSON.stringify(termArr));
-        } catch (e) {}
-      } else if (platform === 'Ferizon') {
+      if (platform === 'Ferizon') {
         const termStr = localStorage.getItem('ferizon_terminated_accounts') || '[]';
         try {
           let termArr: string[] = JSON.parse(termStr);
@@ -1077,7 +1075,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
                   {activeTabUrl === 'darkweb.logs.com' ? '🧅 DARK WEB PORTAL' : '🌐 LIGHT WEB PORTAL'}
                 </span>
                 <h2 className="text-sm font-black text-white mt-1 uppercase tracking-tight">Verified Account Logs Market</h2>
-                <p className="text-[9px] text-zinc-400">30+ Real-Time Ferizon & ShopWithScrip Listings</p>
+                <p className="text-[9px] text-zinc-400">30+ Real-Time Ferizon Listings</p>
               </div>
               <div className="text-right">
                 <span className="text-[9px] text-emerald-400 font-mono font-bold flex items-center justify-end gap-1">
@@ -1090,7 +1088,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
             {/* Category Filter Pills */}
             <div className="flex items-center gap-2">
               <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-wider font-mono">Filter:</span>
-              {(['All', 'Ferizon', 'ShopWithScrip'] as const).map(cat => (
+              {(['All', 'Ferizon'] as const).map(cat => (
                 <button
                   key={cat}
                   onClick={() => setCategoryFilter(cat)}

@@ -59,9 +59,6 @@ export const APP_ICON_PATHS: Record<string, string> = {
   shopit: svgDataUrl(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#4f46e5"/><path d="M18 24h28l-2 24H20l-2-24z" fill="#ffffff"/><path d="M24 24v-4a8 8 0 0 1 16 0v4" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/></svg>'
   ),
-  shopwithscrip: svgDataUrl(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#059669"/><rect x="16" y="24" width="32" height="24" rx="4" fill="#ffffff"/><path d="M32 24v24M16 34h32" stroke="#059669" stroke-width="4"/></svg>'
-  ),
   cardcosmic: svgDataUrl(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#581c87"/><rect x="14" y="20" width="36" height="24" rx="4" fill="#fbbf24"/><rect x="14" y="26" width="36" height="5" fill="#1e1b4b"/></svg>'
   ),
@@ -133,9 +130,6 @@ export const resolveAppNotificationMeta = (
   }
   if (t.includes('polynational') || t.includes('swiss wire') || t.includes('world elite')) {
     return { appName: 'Polynational', iconPath: APP_ICON_PATHS.polynational };
-  }
-  if (t.includes('shopwithscrip')) {
-    return { appName: 'ShopWithScrip', iconPath: APP_ICON_PATHS.shopwithscrip };
   }
   if (t.includes('card cosmic') || t.includes('cardcosmic')) {
     return { appName: 'Card Cosmic', iconPath: APP_ICON_PATHS.cardcosmic };

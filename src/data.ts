@@ -27,7 +27,6 @@ export const INITIAL_APPS: AppConfig[] = [
   { id: 'polynational', name: 'Polynational', iconType: 'polynational', color: 'bg-[#0A1128]' },
   { id: 'vpn', name: 'VPN', iconType: 'vpn', color: 'bg-indigo-900' },
   { id: 'ferizon', name: 'Ferizon', iconType: 'ferizon', color: 'bg-red-700' },
-  { id: 'shopwithscrip', name: 'ShopWithScrip', iconType: 'shopwithscrip', color: 'bg-emerald-700' },
   { id: 'cardcosmic', name: 'Card Cosmic', iconType: 'cardcosmic', color: 'bg-purple-900' },
   { id: 'shopit', name: 'Shopit', iconType: 'shopit', color: 'bg-indigo-600' },
   { id: 'storage', name: 'Storage', iconType: 'storage', color: 'bg-amber-600' },

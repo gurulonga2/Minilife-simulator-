@@ -63,8 +63,7 @@ import { PolynationalApp } from './PolynationalApp';
 import { VPNApp } from './VPNApp';
 import { SafariApp } from './SafariApp';
 import { FerizonApp } from './FerizonApp';
-import { ShopWithScripApp } from './ShopWithScripApp';
-import { CardCosmicApp } from './CardCosmicApp';
+import { CardCosmicApp, readStoredECodes, writeStoredECodes } from './CardCosmicApp';
 import { LifestyleApp } from './LifestyleApp';
 import { IMessageApp } from './IMessageApp';
 import { BTCgoApp } from './BTCgoApp';
@@ -4690,20 +4689,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         return;
       }
 
-      // Read existing shopwithscrip_delivered_ecodes
-      const existingStr = localStorage.getItem('shopwithscrip_delivered_ecodes') || '[]';
-      let existingList: any[] = [];
-      try { existingList = JSON.parse(existingStr); } catch (e) {}
-
-      // Get current logged-in ShopWithScrip user if any
-      let userEmail = 'external_import@giftcard.com';
-      try {
-        const swsUser = localStorage.getItem('shopwithscrip_active_user');
-        if (swsUser) {
-          const parsed = JSON.parse(swsUser);
-          if (parsed.email) userEmail = parsed.email;
-        }
-      } catch (e) {}
+      const existingList = readStoredECodes();
+      const userEmail = 'external_import@giftcard.com';
 
       const newECode = {
         id: 'ext_gc_' + Date.now(),
@@ -4718,7 +4705,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
       // Prepend new item
       const updated = [newECode, ...existingList];
-      localStorage.setItem('shopwithscrip_delivered_ecodes', JSON.stringify(updated));
+      writeStoredECodes(updated);
 
       // Reset form fields
       setGcECode('');
@@ -6578,7 +6565,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               </div>
 
               <div className="bg-amber-50/80 border border-amber-200/70 p-2.5 rounded-xl text-[8.5px] text-amber-900 leading-relaxed text-left">
-                <strong>What it's used for:</strong> You can add external gift card e-codes (purchased outside of ShopWithScrip). Once saved, e-codes are stored in local storage like ShopWithScrip e-codes so they can be verified and sold on <strong>CardCosmic</strong> for instant Naira payouts. When sold or redeemed on CardCosmic, the status will automatically update to <em>USED</em>.
+                <strong>What it's used for:</strong> You can add external gift card e-codes here. Once saved, e-codes are stored in your local vault so they can be verified and sold on <strong>Card Cosmic</strong> for instant Naira payouts. When sold or redeemed on Card Cosmic, the status will automatically update to <em>USED</em>.
               </div>
 
               {gcVaultNotice && (
@@ -6676,12 +6663,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
               {/* Vault Display List */}
               {(() => {
-                // Read delivered ecodes and used codes
-                const deliveredStr = localStorage.getItem('shopwithscrip_delivered_ecodes') || '[]';
+                const delivered = readStoredECodes();
                 const usedStr = localStorage.getItem('cardcosmic_used_ecodes') || '[]';
-                let delivered: any[] = [];
                 let usedCodes: string[] = [];
-                try { delivered = JSON.parse(deliveredStr); } catch (e) {}
                 try { usedCodes = JSON.parse(usedStr); } catch (e) {}
 
                 const cleanCompare = (s: string) => String(s || '').replace(/[\s-]/g, '').toUpperCase();
@@ -6738,7 +6722,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                                   type="button"
                                   onClick={() => {
                                     const updated = delivered.filter((it: any) => (it.id || it.code) !== (item.id || item.code));
-                                    localStorage.setItem('shopwithscrip_delivered_ecodes', JSON.stringify(updated));
+                                    writeStoredECodes(updated);
                                     setGcVaultRefresh(prev => prev + 1);
                                   }}
                                   className="text-rose-600 hover:text-rose-800 font-bold uppercase cursor-pointer"
@@ -11599,14 +11583,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     case 'ferizon':
       return (
         <FerizonApp 
-          systemTime={systemTime}
-          onTriggerNotification={onTriggerNotification}
-          addLog={addLog}
-        />
-      );
-    case 'shopwithscrip':
-      return (
-        <ShopWithScripApp 
           systemTime={systemTime}
           onTriggerNotification={onTriggerNotification}
           addLog={addLog}

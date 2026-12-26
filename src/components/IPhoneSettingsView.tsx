@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { readStoredECodes, writeStoredECodes } from './CardCosmicApp';
 import {
   Accessibility,
   BatteryCharging,
@@ -1333,11 +1334,9 @@ export const IPhoneSettingsView: React.FC<IPhoneSettingsViewProps> = ({
               </form>
 
               {(() => {
-                const deliveredStr = localStorage.getItem('shopwithscrip_delivered_ecodes') || '[]';
+                const delivered = readStoredECodes();
                 const usedStr = localStorage.getItem('cardcosmic_used_ecodes') || '[]';
-                let delivered: any[] = [];
                 let usedCodes: string[] = [];
-                try { delivered = JSON.parse(deliveredStr); } catch {}
                 try { usedCodes = JSON.parse(usedStr); } catch {}
                 const cleanCompare = (s: string) => String(s || '').replace(/[\s-]/g, '').toUpperCase();
                 const usedCleanList = usedCodes.map((c) => cleanCompare(c));
@@ -1398,7 +1397,7 @@ export const IPhoneSettingsView: React.FC<IPhoneSettingsViewProps> = ({
                                     const updated = delivered.filter(
                                       (it: any) => (it.id || it.code) !== (item.id || item.code)
                                     );
-                                    localStorage.setItem('shopwithscrip_delivered_ecodes', JSON.stringify(updated));
+                                    writeStoredECodes(updated);
                                     setGcVaultRefresh((prev) => prev + 1);
                                   }}
                                   className="text-rose-500 font-bold uppercase cursor-pointer"

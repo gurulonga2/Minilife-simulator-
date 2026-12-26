@@ -1873,17 +1873,17 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
       default:
         if (screenMode === 'locked') {
           return isIPhone18Pro
-            ? { width: 92, height: 25, borderRadius: 15 }
+            ? { width: 92, height: 34, borderRadius: 22 }
             : { width: 124, height: 34, borderRadius: 22 };
         }
         if (activeDelivery || isPlaying) {
           return isIPhone18Pro
-            ? { width: 104, height: 25, borderRadius: 15 }
+            ? { width: 104, height: 34, borderRadius: 22 }
             : { width: 134, height: 34, borderRadius: 22 };
         }
-        // iPhone 18 Pro uses a noticeably smaller compact Dynamic Island, while enlarging to full iPhone 17 size on alerts/notifications
+        // iPhone 18 Pro keeps its compact Dynamic Island length while matching the height of the other iPhones
         if (isIPhone18Pro) {
-          return { width: 82, height: 24, borderRadius: 14 };
+          return { width: 82, height: 34, borderRadius: 22 };
         }
         // Compact Dynamic Island: ~0.2in longer, slightly fuller, dead-centered
         return { width: 116, height: 34, borderRadius: 22 };

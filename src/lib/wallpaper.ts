@@ -14,6 +14,12 @@ import wpSamsungObsidianGold from '../assets/images/wp_samsung_obsidian_gold_179
 import wpAndroidEmeraldGeo from '../assets/images/wp_android_emerald_geo_1797786747731.jpg';
 import wpAndroidCoralDusk from '../assets/images/wp_android_coral_dusk_1797786748535.jpg';
 import wpAndroidCyberBlue from '../assets/images/wp_android_cyber_blue_1797786746431.jpg';
+import wpIphone12ProPacificBlue from '../assets/images/wp_iphone12pro_pacific_blue.png';
+import wpIphone12ProGraphite from '../assets/images/wp_iphone12pro_graphite.png';
+import wpIphone1213DarkGeo from '../assets/images/wp_iphone12_13_dark_geo.png';
+import wpIphone13ProBlueBeams from '../assets/images/wp_iphone13pro_blue_beams.png';
+import wpIphone13ProPurpleBeams from '../assets/images/wp_iphone13pro_purple_beams.png';
+import wpIphone13ProGreenBeams from '../assets/images/wp_iphone13pro_green_beams.png';
 
 export interface DeviceWallpaperOption {
   id: string;
@@ -38,7 +44,27 @@ export const WALLPAPER_ASSETS = {
   androidEmeraldGeo: wpAndroidEmeraldGeo,
   androidCoralDusk: wpAndroidCoralDusk,
   androidCyberBlue: wpAndroidCyberBlue,
+  iphone12ProPacificBlue: wpIphone12ProPacificBlue,
+  iphone12ProGraphite: wpIphone12ProGraphite,
+  iphone1213DarkGeo: wpIphone1213DarkGeo,
+  iphone13ProBlueBeams: wpIphone13ProBlueBeams,
+  iphone13ProPurpleBeams: wpIphone13ProPurpleBeams,
+  iphone13ProGreenBeams: wpIphone13ProGreenBeams,
 };
+
+const LEGACY_WALLPAPER_MAP: Record<string, string> = {
+  '/assets/aistudio/Screenshot_20261225-214116_1ca51dfb.png': wpIphone12ProPacificBlue,
+  '/assets/aistudio/Screenshot_20261225-214133_565651a7.png': wpIphone12ProGraphite,
+  '/assets/aistudio/Screenshot_20261225-214154_b76c4a45.png': wpIphone1213DarkGeo,
+  '/assets/aistudio/Screenshot_20261225-213959_6ff60895.png': wpIphone13ProBlueBeams,
+  '/assets/aistudio/Screenshot_20261225-214030_14c2f4c8.png': wpIphone13ProPurpleBeams,
+  '/assets/aistudio/Screenshot_20261225-214012_4e3a514f.png': wpIphone13ProGreenBeams,
+};
+
+export function resolveWallpaperUrl(wp: string): string {
+  if (!wp) return DEFAULT_WALLPAPER;
+  return LEGACY_WALLPAPER_MAP[wp] || wp;
+}
 
 const ALL_IPHONE_WALLPAPERS: DeviceWallpaperOption[] = [
   { id: 'iphone_amber_wave', name: 'Amber Arc', value: wpIphoneAmberWave, badge: 'All iPhone' },
@@ -85,19 +111,19 @@ const IPHONE_12_PRO_WALLPAPERS: DeviceWallpaperOption[] = [
   {
     id: 'iphone12pro_pacific_blue',
     name: 'Pacific Blue',
-    value: '/assets/aistudio/Screenshot_20261225-214116_1ca51dfb.png',
+    value: wpIphone12ProPacificBlue,
     badge: '12 Pro',
   },
   {
     id: 'iphone12pro_graphite',
     name: 'Graphite',
-    value: '/assets/aistudio/Screenshot_20261225-214133_565651a7.png',
+    value: wpIphone12ProGraphite,
     badge: '12 Pro',
   },
   {
     id: 'iphone12pro_dark_geo',
     name: 'Dark Geometric',
-    value: '/assets/aistudio/Screenshot_20261225-214154_b76c4a45.png',
+    value: wpIphone1213DarkGeo,
     badge: '12 Pro',
   },
 ];
@@ -106,25 +132,25 @@ const IPHONE_13_PRO_WALLPAPERS: DeviceWallpaperOption[] = [
   {
     id: 'iphone13pro_blue_beams',
     name: 'Sierra Blue',
-    value: '/assets/aistudio/Screenshot_20261225-213959_6ff60895.png',
+    value: wpIphone13ProBlueBeams,
     badge: '13 Pro',
   },
   {
     id: 'iphone13pro_purple_beams',
     name: 'Graphite Violet',
-    value: '/assets/aistudio/Screenshot_20261225-214030_14c2f4c8.png',
+    value: wpIphone13ProPurpleBeams,
     badge: '13 Pro',
   },
   {
     id: 'iphone13pro_green_beams',
     name: 'Alpine Green',
-    value: '/assets/aistudio/Screenshot_20261225-214012_4e3a514f.png',
+    value: wpIphone13ProGreenBeams,
     badge: '13 Pro',
   },
   {
     id: 'iphone13pro_dark_geo',
     name: 'Dark Geometric',
-    value: '/assets/aistudio/Screenshot_20261225-214154_b76c4a45.png',
+    value: wpIphone1213DarkGeo,
     badge: '13 Pro',
   },
 ];
@@ -201,14 +227,15 @@ const LIGHT_IMAGE_WALLPAPERS = new Set<string>([
 ]);
 
 export function isDarkWallpaper(wp: string): boolean {
-  if (!wp) return false;
-  if (LIGHT_IMAGE_WALLPAPERS.has(wp)) return false;
-  if (isImageWallpaper(wp)) return true;
-  return wp.includes('#1e3c72') || wp.includes('#0f0c20') || wp.includes('#05040a');
+  const val = resolveWallpaperUrl(wp);
+  if (!val) return false;
+  if (LIGHT_IMAGE_WALLPAPERS.has(val)) return false;
+  if (isImageWallpaper(val)) return true;
+  return val.includes('#1e3c72') || val.includes('#0f0c20') || val.includes('#05040a');
 }
 
 export function getWallpaperStyle(wp: string): React.CSSProperties {
-  const val = wp || DEFAULT_WALLPAPER;
+  const val = resolveWallpaperUrl(wp);
   if (isImageWallpaper(val)) {
     const bgUrl = val.startsWith('url(') ? val : `url("${val}")`;
     return {

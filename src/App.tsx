@@ -336,15 +336,15 @@ export default function App() {
     }
     const defaultPages = [
       ['facetime', 'calendar', 'photos', 'camera', 'mail', 'notes', 'reminders', 'clock'],
-      ['appletv', 'podcasts', 'appstore', 'maps', 'wallet', 'settings', 'monipay', 'polynational', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'calculator', 'shopit', 'storage'],
+      ['appletv', 'podcasts', 'appstore', 'maps', 'wallet', 'settings', 'monipay', 'polynational', 'vpn', 'ferizon', 'cardcosmic', 'calculator', 'shopit', 'storage'],
       ['lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator', 'kash', 'havenstone']
     ];
     const initialRaw = (loaded && Array.isArray(loaded) ? loaded : defaultPages).map(page =>
-      page ? page.filter((app: string | null) => app !== 'skills' && app !== 'health') : []
+      page ? page.filter((app: string | null) => app !== 'skills' && app !== 'health' && app !== 'shopwithscrip') : []
     );
     
     // Ensure all mandatory apps exist somewhere across pages
-    const requiredApps = ['shopit', 'storage', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator', 'kash', 'havenstone'];
+    const requiredApps = ['shopit', 'storage', 'vpn', 'ferizon', 'cardcosmic', 'lifestyle', 'btcgo', 'gobet', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files', 'profile', 'foodora', 'refrigerator', 'kash', 'havenstone'];
     
     const normalized = initialRaw.map(page => {
       const padded = [...page];

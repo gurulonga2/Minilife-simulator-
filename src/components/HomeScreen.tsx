@@ -49,7 +49,6 @@ const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?
   polynational: { name: 'Polynational', iconType: 'polynational' },
   vpn: { name: 'VPN', iconType: 'vpn' },
   ferizon: { name: 'Ferizon', iconType: 'ferizon' },
-  shopwithscrip: { name: 'ShopWithScrip', iconType: 'shopwithscrip' },
   cardcosmic: { name: 'Card Cosmic', iconType: 'cardcosmic' },
   calculator: { name: 'Calculator', iconType: 'calculator' },
   shopit: { name: 'Shopit', iconType: 'shopit' },
@@ -551,13 +550,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
           <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-red-800 to-red-600 border border-red-500/30 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
             <span className="text-white font-black text-lg font-serif">F</span>
             <span className="text-[6.5px] font-black text-red-200 uppercase tracking-widest leading-none font-mono">BANK</span>
-          </div>
-        );
-      case 'shopwithscrip':
-        return (
-          <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-emerald-800 to-teal-600 border border-emerald-400/30 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
-            <span className="text-white font-black text-lg">🎁</span>
-            <span className="text-[6px] font-black text-emerald-200 uppercase tracking-tight leading-none font-mono">SCRIP</span>
           </div>
         );
       case 'cardcosmic':
