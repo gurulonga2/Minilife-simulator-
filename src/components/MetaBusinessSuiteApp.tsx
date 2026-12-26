@@ -72,15 +72,18 @@ import {
 } from '../lib/metaAudienceCountries';
 import {
   LinkedMoniPayCard,
+  META_CLIENT_NICHES,
   META_SUITE_STATE_EVENT,
   META_VAT_RATE,
   MIN_META_DAILY_BUDGET_NGN,
   MetaAdGoal,
   MetaBankTransferSession,
   MetaBoostedAd,
+  MetaClientNiche,
   MetaDurationMode,
   MetaGenderTarget,
   MetaInboxThread,
+  MetaMessageMode,
   addMetaInboxMessage,
   chargeLinkedMoniPayCard,
   checkAndCompletePendingMetaTransfer,
@@ -91,9 +94,12 @@ import {
   deleteMetaInboxMessage,
   editMetaInboxMessage,
   estimateDailyImpressions,
+  flushPendingTattooReplies,
   generateSpoofLeadReply,
   getMetaSuiteActiveAccount,
   getPostsForMetaAccount,
+  getThreadPresenceLabel,
+  isThreadInActiveBurst,
   markMetaInboxThreadRead,
   readLinkedMoniPayCard,
   readMetaAdBalance,
@@ -101,10 +107,12 @@ import {
   readMetaBankTransferSession,
   readMetaInboxForAccount,
   setMetaSuiteAccountId,
+  syncCloudThreadsIntoMetaInbox,
   unlinkMoniPayCard,
   updateMetaAdStatus,
   verifyAndLinkMoniPayCard,
 } from '../lib/metaBusinessSuite';
+import { subscribeCloudThreadsForAdvertiser } from '../lib/metaCloudAds';
 import { INITIAL_SONGS } from '../data';
 import { getSimulatedTime } from '../lib/time';
 import {
@@ -279,7 +287,10 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
 
   // Boost Post Wizard State
   const [boostGoal, setBoostGoal] = useState<MetaAdGoal>('messages');
+  const [boostMessageMode, setBoostMessageMode] = useState<MetaMessageMode>('purely_clients');
+  const [boostClientNiche, setBoostClientNiche] = useState<MetaClientNiche>('tattoo');
   const [audienceName, setAudienceName] = useState('Advantage+ audience');
+  const [presenceNow, setPresenceNow] = useState(() => Date.now());
   const [audienceCountry, setAudienceCountry] = useState('Nigeria');
   const [audienceMinAge, setAudienceMinAge] = useState(18);
   const [audienceMaxAge, setAudienceMaxAge] = useState(65);
@@ -372,6 +383,25 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
       window.removeEventListener('storage', handler);
     };
   }, []);
+
+  // Poll pending Tattoo client delayed replies every 1s so instant burst replies & typing indicators feel live
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setPresenceNow(now);
+      flushPendingTattooReplies(now, getSimulatedTime());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Subscribe to real-time Purely business cloud ad inquiries from other Facebook users
+  useEffect(() => {
+    if (!activeAccount?.id) return;
+    const unsub = subscribeCloudThreadsForAdvertiser(activeAccount.id, (cloudThreads) => {
+      syncCloudThreadsIntoMetaInbox(activeAccount.id, cloudThreads);
+    });
+    return () => unsub();
+  }, [activeAccount?.id]);
 
   // Auto-poll pending MoniPay bank transfer ("Facebookads")
   useEffect(() => {
@@ -736,6 +766,8 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
   const handleStartBoostPost = (post: FacebookUserPost) => {
     setBoostingPost(post);
     setBoostGoal('messages');
+    setBoostMessageMode('purely_clients');
+    setBoostClientNiche('tattoo');
     setAudienceName('Advantage+ audience');
     setAudienceCountry(activeAccount?.accountCountry || 'Nigeria');
     setAudienceMinAge(18);
@@ -757,6 +789,8 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
       account: activeAccount,
       post: boostingPost,
       goal: boostGoal,
+      messageMode: boostGoal === 'messages' ? boostMessageMode : undefined,
+      clientNiche: boostGoal === 'messages' && boostMessageMode === 'purely_clients' ? boostClientNiche : undefined,
       audienceName,
       country: audienceCountry,
       minAge: audienceMinAge,
@@ -776,10 +810,14 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
     reloadSuiteData();
     onTriggerNotification?.(
       'Meta Business Suite',
-      `Your boosted ad for "${res.ad.authorName}" is now active!`,
+      boostGoal === 'messages' && boostMessageMode === 'purely_business'
+        ? `Cloud-connected ad for "${res.ad.authorName}" is now live!`
+        : `Your boosted ad for "${res.ad.authorName}" is now active!`,
       'Meta Business'
     );
-    addLog?.(`Meta Business Suite: Boosted post (${boostGoal}, ${audienceCountry}, ₦${res.ad.dailyBudgetNGN.toLocaleString()}/day)`);
+    addLog?.(
+      `Meta Business Suite: Boosted post (${boostGoal}${boostGoal === 'messages' ? `/${boostMessageMode}` : ''}, ${audienceCountry}, ₦${res.ad.dailyBudgetNGN.toLocaleString()}/day)`
+    );
   };
 
   const handleSendChatMessage = async () => {
@@ -1360,6 +1398,98 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
             </div>
           </div>
 
+          {/* 2B. Message Ad Mode (Only for Get messages — before Choose audience) */}
+          {boostGoal === 'messages' && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 space-y-3">
+              <div>
+                <p className="text-[13px] font-bold text-slate-900">Message source</p>
+                <p className="text-[11px] text-slate-500">Choose who receives and replies to this ad.</p>
+              </div>
+              <div className="space-y-2">
+                {(
+                  [
+                    {
+                      id: 'purely_business' as const,
+                      title: 'Purely business',
+                      desc: 'Cloud-connected ad shown slowly on other users’ Facebook timelines. Messenger connects to cloud automatically.',
+                    },
+                    {
+                      id: 'purely_clients' as const,
+                      title: 'Purely clients',
+                      desc: 'Prepared client replies tailored by country and update niche.',
+                    },
+                  ] as const
+                ).map((mode) => {
+                  const selected = boostMessageMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        setBoostMessageMode(mode.id);
+                        setBoostError(null);
+                      }}
+                      className={`w-full text-left p-3 rounded-xl border flex items-start justify-between gap-3 transition cursor-pointer ${
+                        selected ? 'border-[#1877F2] bg-blue-50/40' : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-bold text-slate-900">{mode.title}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{mode.desc}</p>
+                      </div>
+                      <div
+                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                          selected ? 'border-[#1877F2]' : 'border-slate-300'
+                        }`}
+                      >
+                        {selected && <div className="w-2.5 h-2.5 rounded-full bg-[#1877F2]" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {boostMessageMode === 'purely_clients' && (
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <p className="text-[12px] font-bold text-slate-900">Select client update</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {META_CLIENT_NICHES.map((niche) => {
+                      const active = boostClientNiche === niche.id;
+                      return (
+                        <button
+                          key={niche.id}
+                          type="button"
+                          onClick={() => {
+                            setBoostClientNiche(niche.id);
+                            setBoostError(null);
+                          }}
+                          className={`text-left p-2.5 rounded-xl border transition cursor-pointer ${
+                            active
+                              ? 'border-[#1877F2] bg-blue-50/50'
+                              : 'border-slate-200 bg-slate-50/60 hover:bg-slate-50'
+                          }`}
+                        >
+                          <p className="text-[11px] font-bold text-slate-900 leading-tight">{niche.label}</p>
+                          <p className="text-[9.5px] text-slate-500 mt-0.5 leading-snug">
+                            {niche.ready ? 'Active engine' : 'Coming soon'}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {boostClientNiche === 'tattoo' &&
+                    !boostingPost?.mediaKey &&
+                    !(boostingPost?.mediaKeys && boostingPost.mediaKeys.length > 0) && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] flex items-start gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>Tattoo update requires at least 1 image on this post before boosting.</span>
+                      </div>
+                    )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 3. Choose audience */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -1938,16 +2068,34 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
           >
             <ChevronLeft className="w-5 h-5 text-slate-700" />
           </button>
-          <div
-            className="w-9 h-9 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
-            style={{ background: selectedThread.avatarBg }}
-          >
-            {(selectedThread.leadName[0] || 'U').toUpperCase()}
+          <div className="relative shrink-0">
+            <div
+              className="w-9 h-9 rounded-full text-white text-xs font-bold flex items-center justify-center"
+              style={{ background: selectedThread.avatarBg }}
+            >
+              {(selectedThread.leadName[0] || 'U').toUpperCase()}
+            </div>
+            {selectedThread.tattooBot && (
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                  isThreadInActiveBurst(selectedThread, presenceNow) ? 'bg-emerald-500' : 'bg-slate-300'
+                }`}
+              />
+            )}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-bold text-slate-900 truncate">{selectedThread.leadName}</p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-[13px] font-bold text-slate-900 truncate">{selectedThread.leadName}</p>
+              {selectedThread.isCloudThread && (
+                <span className="text-[9px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded shrink-0">
+                  Cloud
+                </span>
+              )}
+            </div>
             <p className="text-[10px] text-slate-500 truncate">
-              {selectedThread.leadCountry} · {selectedThread.leadGender === 'male' ? 'Male' : 'Female'} · Ad reply
+              {selectedThread.tattooBot
+                ? getThreadPresenceLabel(selectedThread, presenceNow) || `${selectedThread.leadCountry}`
+                : `${selectedThread.leadCountry} · ${selectedThread.leadGender === 'male' ? 'Male' : 'Female'} · ${selectedThread.isCloudThread ? 'Cloud inquiry' : 'Ad reply'}`}
             </p>
           </div>
           <button
@@ -2497,6 +2645,16 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                                   ? 'Paused'
                                   : 'Completed'}
                             </span>
+                            {ad.isCloudConnected && (
+                              <span className="text-[9.5px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded">
+                                Cloud
+                              </span>
+                            )}
+                            {ad.clientNiche === 'tattoo' && (
+                              <span className="text-[9.5px] font-bold text-violet-700 bg-violet-50 border border-violet-200 px-1.5 py-0.5 rounded">
+                                Tattoo
+                              </span>
+                            )}
                             <span className="text-[10px] text-slate-400">· {ad.country}</span>
                           </div>
                         </div>
@@ -2886,24 +3044,40 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                         {t.unreadCount > 0 && (
                           <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#1877F2] border-2 border-white" />
                         )}
+                        {t.tattooBot && (
+                          <span
+                            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                              isThreadInActiveBurst(t, presenceNow) ? 'bg-emerald-500' : 'bg-slate-300'
+                            }`}
+                          />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p
-                            className={`text-[13px] truncate ${
-                              t.unreadCount > 0
-                                ? 'font-extrabold text-slate-900'
-                                : 'font-bold text-slate-800'
-                            }`}
-                          >
-                            {t.leadName}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p
+                              className={`text-[13px] truncate ${
+                                t.unreadCount > 0
+                                  ? 'font-extrabold text-slate-900'
+                                  : 'font-bold text-slate-800'
+                              }`}
+                            >
+                              {t.leadName}
+                            </p>
+                            {t.isCloudThread && (
+                              <span className="text-[8.5px] font-bold text-sky-700 bg-sky-100 px-1 py-0.5 rounded shrink-0">
+                                Cloud
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[10px] text-slate-400 shrink-0">
                             {formatShortTime(t.updatedAt, nowSimMs)}
                           </span>
                         </div>
                         <p className="text-[10px] text-[#1877F2] font-medium truncate">
-                          {t.leadCountry} · {t.leadGender === 'male' ? 'Male' : 'Female'}
+                          {t.tattooBot
+                            ? `${getThreadPresenceLabel(t, presenceNow) || 'Away'} · ${t.leadCountry}`
+                            : `${t.leadCountry} · ${t.leadGender === 'male' ? 'Male' : 'Female'}`}
                         </p>
                         <p
                           className={`text-[11px] truncate mt-0.5 ${

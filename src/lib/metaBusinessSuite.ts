@@ -18,6 +18,21 @@ import {
   META_AUDIENCE_COUNTRIES,
 } from './metaAudienceCountries';
 import { generateCountryMatchedName } from './worldLocations';
+import {
+  TattooBotState,
+  creditPolynationalUsd,
+  generateTattooGiftCardCodesMessage,
+  getTattooOpeningReply,
+  processTattooClientTurn,
+  spawnTattooBotState,
+} from './tattooClientEngine';
+import {
+  CloudAdThread,
+  appendCloudThreadReply,
+  deleteCloudBusinessAd,
+  publishCloudBusinessAd,
+  updateCloudBusinessAdStatus,
+} from './metaCloudAds';
 
 export const META_SUITE_STATE_EVENT = 'meta_suite_state_changed';
 export const META_SUITE_ACTIVE_ACCOUNT_KEY = 'meta_suite_active_account_id';
@@ -32,6 +47,33 @@ export const MIN_META_DAILY_BUDGET_NGN = 1800;
 export const META_VAT_RATE = 0.075;
 
 export type MetaAdGoal = 'followers' | 'messages' | 'engagement';
+export type MetaMessageMode = 'purely_business' | 'purely_clients';
+export type MetaClientNiche =
+  | 'tattoo'
+  | 'inheritance'
+  | 'hookup'
+  | 'amira'
+  | 'investment'
+  | 'elon'
+  | 'apartment'
+  | 'celeb';
+
+export const META_CLIENT_NICHES: Array<{
+  id: MetaClientNiche;
+  label: string;
+  desc: string;
+  ready: boolean;
+}> = [
+  { id: 'tattoo', label: 'Tattoo update', desc: 'Requires at least 1 image · full live client engine', ready: true },
+  { id: 'inheritance', label: 'Inheritance update', desc: 'Coming soon', ready: false },
+  { id: 'hookup', label: 'Hookup update', desc: 'Coming soon', ready: false },
+  { id: 'amira', label: 'Amira update', desc: 'Coming soon', ready: false },
+  { id: 'investment', label: 'Investment update', desc: 'Coming soon', ready: false },
+  { id: 'elon', label: 'Elon update', desc: 'Coming soon', ready: false },
+  { id: 'apartment', label: 'Apartment update', desc: 'Coming soon', ready: false },
+  { id: 'celeb', label: 'Celeb update', desc: 'Coming soon', ready: false },
+];
+
 export type MetaGenderTarget = 'all' | 'male' | 'female';
 export type MetaDurationMode = 'continuous' | 'end_date';
 
@@ -63,6 +105,10 @@ export interface MetaBoostedAd {
   postText: string;
   postMediaKey?: string;
   goal: MetaAdGoal;
+  messageMode?: MetaMessageMode;
+  clientNiche?: MetaClientNiche;
+  cloudAdId?: string;
+  isCloudConnected?: boolean;
   audienceName: string;
   country: string;
   audienceSize: number;
@@ -112,6 +158,19 @@ export interface MetaInboxThread {
   unreadCount: number;
   updatedAt: number;
   messages: MetaInboxMessage[];
+  clientNiche?: MetaClientNiche;
+  /** Hidden Tattoo client engine state — NEVER render trust/balance/personality in UI */
+  tattooBot?: TattooBotState;
+  replyAt?: number;
+  simReplyAt?: number;
+  burstActive?: boolean;
+  pendingReplyText?: string;
+  pendingGiftCard?: { amount: number; brand: string };
+  pendingBankPayout?: { amount: number; terminalUsed: string; matched: boolean };
+  isCloudThread?: boolean;
+  cloudThreadId?: string;
+  cloudAdId?: string;
+  viewerAccountId?: string;
 }
 
 // =========================================================================
@@ -519,9 +578,27 @@ export function createMetaBoostedAd(params: {
   durationMode: MetaDurationMode;
   durationDays: number;
   businessHoursOnly: boolean;
+  messageMode?: MetaMessageMode;
+  clientNiche?: MetaClientNiche;
 }): { ok: true; ad: MetaBoostedAd } | { ok: false; error: string } {
   const balance = readMetaAdBalance(params.account.id);
   const dailyBudget = Math.max(MIN_META_DAILY_BUDGET_NGN, Math.round(params.dailyBudgetNGN));
+
+  if (
+    params.goal === 'messages' &&
+    params.messageMode === 'purely_clients' &&
+    params.clientNiche === 'tattoo'
+  ) {
+    const hasImage = Boolean(
+      params.post.mediaKey || (Array.isArray(params.post.mediaKeys) && params.post.mediaKeys.length > 0)
+    );
+    if (!hasImage) {
+      return {
+        ok: false,
+        error: 'Tattoo update ads require at least 1 image in the post. Pick or publish a post with a photo first.',
+      };
+    }
+  }
 
   if (balance < MIN_META_DAILY_BUDGET_NGN) {
     return {
@@ -551,8 +628,12 @@ export function createMetaBoostedAd(params: {
   // First natural lead arrives between 2.5 and 11 simulated hours later (never immediate flood!)
   const firstLeadDelayMs = (2.5 + Math.random() * 8.5) * 60 * 60 * 1000;
 
+  const isPurelyBusiness = params.goal === 'messages' && params.messageMode === 'purely_business';
+  const adId = `meta_ad_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const cloudAdId = isPurelyBusiness ? `cad_${adId}` : undefined;
+
   const ad: MetaBoostedAd = {
-    id: `meta_ad_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: adId,
     accountId: params.account.id,
     pageId: params.post.pageId,
     authorName: params.post.authorName,
@@ -560,6 +641,11 @@ export function createMetaBoostedAd(params: {
     postText: params.post.text || 'Sponsored Post',
     postMediaKey: params.post.mediaKey || params.post.mediaKeys?.[0],
     goal: params.goal,
+    ...(params.goal === 'messages' && params.messageMode ? { messageMode: params.messageMode } : {}),
+    ...(params.goal === 'messages' && params.messageMode === 'purely_clients' && params.clientNiche
+      ? { clientNiche: params.clientNiche }
+      : {}),
+    ...(cloudAdId ? { cloudAdId, isCloudConnected: true } : {}),
     audienceName: params.audienceName.trim() || 'Advantage+ audience',
     country: params.country,
     audienceSize: aud.baseSize,
@@ -587,6 +673,23 @@ export function createMetaBoostedAd(params: {
   };
 
   writeAllMetaAds([ad, ...readAllMetaAds()]);
+
+  if (isPurelyBusiness && cloudAdId) {
+    void publishCloudBusinessAd({
+      cloudAdId,
+      localAdId: ad.id,
+      advertiserAccountId: params.account.id,
+      advertiserName: ad.authorName,
+      advertiserPageId: ad.pageId,
+      postText: ad.postText,
+      country: ad.country,
+      dailyBudgetNGN: ad.dailyBudgetNGN,
+      status: 'active',
+      createdAt: Date.now(),
+      endsAt: ad.endsAt,
+    });
+  }
+
   return { ok: true, ad };
 }
 
@@ -595,14 +698,27 @@ export function updateMetaAdStatus(
   status: 'active' | 'paused' | 'completed'
 ): void {
   const nowSim = getSimulatedTime();
-  const next = readAllMetaAds().map((ad) =>
-    ad.id === adId ? { ...ad, status, lastTickAt: nowSim } : ad
-  );
+  let targetCloudId: string | undefined;
+  const next = readAllMetaAds().map((ad) => {
+    if (ad.id === adId) {
+      targetCloudId = ad.cloudAdId;
+      return { ...ad, status, lastTickAt: nowSim };
+    }
+    return ad;
+  });
   writeAllMetaAds(next);
+  if (targetCloudId) {
+    void updateCloudBusinessAdStatus(targetCloudId, status);
+  }
 }
 
 export function deleteMetaAd(adId: string): void {
-  writeAllMetaAds(readAllMetaAds().filter((ad) => ad.id !== adId));
+  const all = readAllMetaAds();
+  const target = all.find((a) => a.id === adId);
+  writeAllMetaAds(all.filter((ad) => ad.id !== adId));
+  if (target?.cloudAdId) {
+    void deleteCloudBusinessAd(target.cloudAdId);
+  }
 }
 
 // =========================================================================
@@ -730,18 +846,246 @@ export function addMetaInboxMessage(
     ...(fileAttachment ? { fileAttachment } : {}),
     timestamp: nowSim,
   };
-  const next = readAllMetaInboxThreads().map((t) =>
-    t.id === threadId
-      ? {
-          ...t,
-          updatedAt: nowSim,
-          unreadCount: sender === 'lead' ? t.unreadCount + 1 : 0,
-          messages: [...t.messages, msg],
-        }
-      : t
-  );
+  const nowReal = Date.now();
+  let mirrorCloudThread: MetaInboxThread | null = null;
+  const next = readAllMetaInboxThreads().map((t) => {
+    if (t.id !== threadId) return t;
+    let updated: MetaInboxThread = {
+      ...t,
+      updatedAt: nowSim,
+      unreadCount: sender === 'lead' ? t.unreadCount + 1 : 0,
+      messages: [...t.messages, msg],
+    };
+
+    // Route Purely Clients Tattoo bot replies with burst timing & single pending queue
+    if (sender === 'page' && t.tattooBot && t.tattooBot.paymentStage !== 'left' && t.tattooBot.paymentStage !== 'completed') {
+      const isDoubleText = Boolean(t.replyAt && nowReal < t.replyAt);
+      const res = processTattooClientTurn({
+        state: t.tattooBot,
+        text: clean,
+        toolAttachment,
+        nowRealMs: nowReal,
+        isDoubleTextWhileAway: isDoubleText,
+      });
+      updated = {
+        ...updated,
+        tattooBot: res.nextState,
+        burstActive: res.isBurstReply,
+        ...(res.replyText
+          ? {
+              replyAt: nowReal + res.delayRealMs,
+              simReplyAt: nowSim + res.delaySimMs,
+              pendingReplyText: res.replyText,
+              pendingGiftCard: res.giftCardPayout,
+              pendingBankPayout: res.bankPayout,
+            }
+          : {
+              replyAt: undefined,
+              simReplyAt: undefined,
+              pendingReplyText: undefined,
+              pendingGiftCard: undefined,
+              pendingBankPayout: undefined,
+            }),
+      };
+    }
+
+    if (sender === 'page' && t.isCloudThread && t.cloudThreadId && clean) {
+      mirrorCloudThread = updated;
+    }
+
+    return updated;
+  });
   writeAllMetaInboxThreads(next);
+
+  if (mirrorCloudThread) {
+    const mt = mirrorCloudThread as MetaInboxThread;
+    if (mt.cloudThreadId && mt.cloudAdId && mt.viewerAccountId) {
+      const cached: CloudAdThread = {
+        threadId: mt.cloudThreadId,
+        cloudAdId: mt.cloudAdId,
+        advertiserAccountId: mt.accountId,
+        advertiserName: mt.postSnippet || 'Business',
+        viewerAccountId: mt.viewerAccountId,
+        viewerName: mt.leadName,
+        viewerCountry: mt.leadCountry,
+        postSnippet: mt.postSnippet,
+        updatedAt: Date.now(),
+        messages: mt.messages.map((m) => ({
+          id: m.id,
+          sender: m.sender === 'lead' ? 'viewer' : 'advertiser',
+          text: m.text,
+          timestamp: m.timestamp,
+        })),
+      };
+      void appendCloudThreadReply({
+        thread: cached,
+        sender: 'advertiser',
+        text: clean,
+      });
+    }
+  }
+
   return msg;
+}
+
+const giftCardFlushInFlight = new Set<string>();
+
+export function isThreadInActiveBurst(t: MetaInboxThread, nowReal = Date.now()): boolean {
+  if (!t.tattooBot) return false;
+  if (t.tattooBot.paymentStage === 'left') return false;
+  if (t.replyAt && nowReal < t.replyAt) return Boolean(t.burstActive);
+  return (t.tattooBot.burstLeft || 0) > 0 && nowReal - (t.tattooBot.lastSeenAt || 0) < 90_000;
+}
+
+export function getThreadPresenceLabel(t: MetaInboxThread, nowReal = Date.now()): string | null {
+  if (!t.tattooBot) return null;
+  if (t.tattooBot.paymentStage === 'left') return 'Inactive';
+  if (t.replyAt && nowReal < t.replyAt) {
+    const remainingMs = t.replyAt - nowReal;
+    if (remainingMs <= 4500) return 'typing...';
+    if (t.burstActive) return 'Active now';
+    return 'Away';
+  }
+  if (isThreadInActiveBurst(t, nowReal)) return 'Active now';
+  return 'Last seen recently';
+}
+
+export function flushPendingTattooReplies(
+  nowReal = Date.now(),
+  nowSim = getSimulatedTime()
+): boolean {
+  const all = readAllMetaInboxThreads();
+  let dirty = false;
+  const giftCardTasks: Array<{ threadId: string; leadName: string; amount: number; brand: string }> = [];
+
+  const next = all.map((t) => {
+    if (!t.pendingReplyText) return t;
+    const dueReal = Boolean(t.replyAt && nowReal >= t.replyAt);
+    const dueSim = Boolean(t.simReplyAt && nowSim >= t.simReplyAt);
+    if (!dueReal && !dueSim) return t;
+
+    dirty = true;
+    const replyMsg: MetaInboxMessage = {
+      id: `mmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'lead',
+      text: t.pendingReplyText,
+      timestamp: nowSim,
+    };
+
+    // Execute Polynational bank wire payout silently (exact match credits USD; mismatch credits $0!)
+    if (t.pendingBankPayout && t.pendingBankPayout.matched) {
+      creditPolynationalUsd(t.pendingBankPayout.amount, t.leadName);
+    }
+
+    // Queue real cloud gift card generation (supports multiple codes generated at once!)
+    if (t.pendingGiftCard && !giftCardFlushInFlight.has(t.id)) {
+      giftCardFlushInFlight.add(t.id);
+      giftCardTasks.push({
+        threadId: t.id,
+        leadName: t.leadName,
+        amount: t.pendingGiftCard.amount,
+        brand: t.pendingGiftCard.brand,
+      });
+    }
+
+    return {
+      ...t,
+      updatedAt: nowSim,
+      unreadCount: (t.unreadCount || 0) + 1,
+      messages: [...t.messages, replyMsg],
+      replyAt: undefined,
+      simReplyAt: undefined,
+      pendingReplyText: undefined,
+      pendingGiftCard: undefined,
+      pendingBankPayout: undefined,
+      tattooBot: t.tattooBot ? { ...t.tattooBot, lastSeenAt: nowReal } : undefined,
+    };
+  });
+
+  if (dirty) {
+    writeAllMetaInboxThreads(next);
+  }
+
+  // Generate cloud gift card e-code(s) asynchronously and deliver all of them at once
+  giftCardTasks.forEach((task) => {
+    void (async () => {
+      try {
+        const codesText = await generateTattooGiftCardCodesMessage({
+          totalUsd: task.amount,
+          brand: task.brand,
+          leadName: task.leadName,
+        });
+        addMetaInboxMessage(task.threadId, 'lead', codesText);
+      } catch {
+        addMetaInboxMessage(
+          task.threadId,
+          'lead',
+          'Hold on, the gift card checkout timed out for a sec — give me one moment to send the code.'
+        );
+      } finally {
+        giftCardFlushInFlight.delete(task.threadId);
+      }
+    })();
+  });
+
+  return dirty;
+}
+
+export function syncCloudThreadsIntoMetaInbox(
+  accountId: string,
+  cloudThreads: CloudAdThread[]
+): void {
+  if (!accountId || cloudThreads.length === 0) return;
+  const current = readAllMetaInboxThreads();
+  let dirty = false;
+  const next = [...current];
+
+  cloudThreads.forEach((ct) => {
+    const idx = next.findIndex((t) => t.cloudThreadId === ct.threadId);
+    const mapped: MetaInboxMessage[] = (ct.messages || []).map((m) => ({
+      id: m.id,
+      sender: m.sender === 'viewer' ? 'lead' : 'page',
+      text: m.text,
+      timestamp: m.timestamp,
+    }));
+    if (idx >= 0) {
+      if (mapped.length !== next[idx].messages.length || ct.updatedAt > next[idx].updatedAt) {
+        const addedLeadMsgs = mapped.filter(
+          (m) => m.sender === 'lead' && !next[idx].messages.some((old) => old.id === m.id)
+        ).length;
+        next[idx] = {
+          ...next[idx],
+          messages: mapped,
+          updatedAt: ct.updatedAt,
+          unreadCount: (next[idx].unreadCount || 0) + addedLeadMsgs,
+        };
+        dirty = true;
+      }
+    } else {
+      dirty = true;
+      next.unshift({
+        id: `mthr_cloud_${ct.threadId}`,
+        accountId,
+        adId: ct.cloudAdId,
+        postSnippet: ct.postSnippet,
+        leadName: ct.viewerName || 'Facebook User',
+        leadGender: 'male',
+        leadCountry: ct.viewerCountry || 'Global',
+        avatarBg: 'linear-gradient(135deg, #0EA5E9, #2563EB)',
+        unreadCount: mapped.filter((m) => m.sender === 'lead').length,
+        updatedAt: ct.updatedAt,
+        messages: mapped,
+        isCloudThread: true,
+        cloudThreadId: ct.threadId,
+        cloudAdId: ct.cloudAdId,
+        viewerAccountId: ct.viewerAccountId,
+      });
+    }
+  });
+
+  if (dirty) {
+    writeAllMetaInboxThreads(next);
+  }
 }
 
 export function editMetaInboxMessage(threadId: string, messageId: string, nextText: string): void {
@@ -960,52 +1304,66 @@ export function processMetaBusinessSuiteAdsTick(nowSim = getSimulatedTime()): {
         });
       }
     } else if (ad.goal === 'messages') {
-      // Staggered natural message delivery: only deliver when nextLeadAt is reached AND spend supports it
-      const expectedMaxByCpm = Math.floor(nextSpent / Math.max(45, ad.targetCpmNGN));
-      let dueCount = Math.max(0, expectedMaxByCpm - ad.conversationsStarted);
+      // Purely business ads are cloud-connected — real viewers message from their Facebook timeline!
+      if (ad.messageMode !== 'purely_business') {
+        const expectedMaxByCpm = Math.floor(nextSpent / Math.max(45, ad.targetCpmNGN));
+        const dueCount = Math.max(0, expectedMaxByCpm - ad.conversationsStarted);
 
-      // Cap bursts per single tick to max 4 staggered threads even on large time skips so it feels natural
-      if (effectiveNow >= nextLeadAt && dueCount > 0) {
-        const spawnCount = Math.min(4, dueCount);
-        const existingLeadNames = allInbox.map((t) => t.leadName);
-        for (let i = 0; i < spawnCount; i++) {
-          const lead = generateLeadProfile(ad.gender, ad.country, existingLeadNames);
-          existingLeadNames.push(lead.name);
-          const opening =
-            AD_OPENING_MESSAGES[Math.floor(Math.random() * AD_OPENING_MESSAGES.length)];
-          const msgTime = Math.max(ad.createdAt + 60_000, effectiveNow - (spawnCount - 1 - i) * 35 * 60_000);
-          const newThread: MetaInboxThread = {
-            id: `mthr_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-            accountId: ad.accountId,
-            pageId: ad.pageId,
-            adId: ad.id,
-            postSnippet: ad.postText.slice(0, 60),
-            leadName: lead.name,
-            leadGender: lead.gender,
-            leadCountry: lead.country,
-            avatarBg: lead.avatarBg,
-            unreadCount: 1,
-            updatedAt: msgTime,
-            messages: [
-              {
-                id: `mmsg_${Date.now()}_${i}`,
-                sender: 'lead',
-                text: opening,
-                timestamp: msgTime,
-              },
-            ],
-          };
-          allInbox.unshift(newThread);
-          inboxDirty = true;
-          nextConversations += 1;
-          newMessages.push({
-            leadName: lead.name,
-            text: opening,
-            authorName: ad.authorName,
-          });
+        if (effectiveNow >= nextLeadAt && dueCount > 0) {
+          const spawnCount = Math.min(4, dueCount);
+          const existingLeadNames = allInbox.map((t) => t.leadName);
+          const isTattoo = ad.messageMode === 'purely_clients' && ad.clientNiche === 'tattoo';
+          const pageFollowers = isTattoo
+            ? (() => {
+                const acc = readFacebookAccounts().find((a) => a.id === ad.accountId);
+                if (!acc) return 0;
+                const page = ad.pageId ? acc.pages.find((p) => p.id === ad.pageId) : undefined;
+                return page?.followersCount || 0;
+              })()
+            : 0;
+
+          for (let i = 0; i < spawnCount; i++) {
+            const lead = generateLeadProfile(ad.gender, ad.country, existingLeadNames);
+            existingLeadNames.push(lead.name);
+            const tattooBot = isTattoo ? spawnTattooBotState(pageFollowers, effectiveNow) : undefined;
+            const opening = tattooBot
+              ? getTattooOpeningReply(tattooBot.personality)
+              : AD_OPENING_MESSAGES[Math.floor(Math.random() * AD_OPENING_MESSAGES.length)];
+            const msgTime = Math.max(ad.createdAt + 60_000, effectiveNow - (spawnCount - 1 - i) * 35 * 60_000);
+            const newThread: MetaInboxThread = {
+              id: `mthr_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+              accountId: ad.accountId,
+              pageId: ad.pageId,
+              adId: ad.id,
+              postSnippet: ad.postText.slice(0, 60),
+              leadName: lead.name,
+              leadGender: lead.gender,
+              leadCountry: lead.country,
+              avatarBg: lead.avatarBg,
+              unreadCount: 1,
+              updatedAt: msgTime,
+              ...(isTattoo ? { clientNiche: 'tattoo' as const, tattooBot } : {}),
+              messages: [
+                {
+                  id: `mmsg_${Date.now()}_${i}`,
+                  sender: 'lead',
+                  text: opening,
+                  timestamp: msgTime,
+                },
+              ],
+            };
+            allInbox.unshift(newThread);
+            inboxDirty = true;
+            nextConversations += 1;
+            newMessages.push({
+              leadName: lead.name,
+              text: opening,
+              authorName: ad.authorName,
+            });
+          }
+          // Schedule next message naturally 2 to 10 simulated hours out
+          nextLeadAt = effectiveNow + (2 + Math.random() * 8) * 60 * 60 * 1000;
         }
-        // Schedule next message naturally 2 to 10 simulated hours out
-        nextLeadAt = effectiveNow + (2 + Math.random() * 8) * 60 * 60 * 1000;
       }
     }
 
@@ -1030,10 +1388,18 @@ export function processMetaBusinessSuiteAdsTick(nowSim = getSimulatedTime()): {
 
   if (changed) {
     writeAllMetaAds(updatedAds);
+    updatedAds.forEach((ad) => {
+      if (ad.cloudAdId && ad.status !== 'active') {
+        void updateCloudBusinessAdStatus(ad.cloudAdId, ad.status);
+      }
+    });
   }
   if (inboxDirty) {
     writeAllMetaInboxThreads(allInbox);
   }
+
+  // Also resolve any delayed Tattoo client replies due now
+  flushPendingTattooReplies(Date.now(), nowSim);
 
   return { newMessages, changed };
 }

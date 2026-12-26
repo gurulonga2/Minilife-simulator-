@@ -117,6 +117,14 @@ import {
   FacebookOwnProfileView,
   FacebookPageDetailView,
 } from './FacebookProfilesView';
+import {
+  CloudAdThread,
+  CloudBusinessAd,
+  makeCloudThreadId,
+  sendCloudAdMessage,
+  subscribeActiveCloudBusinessAds,
+  subscribeSingleCloudThread,
+} from '../lib/metaCloudAds';
 
 interface FacebookAppProps {
   systemTime?: Date;
@@ -469,6 +477,11 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
 
   // User-created posts + procedural 1,200-post feed + 2,400-person Friends directory
   const [userPosts, setUserPosts] = useState<FacebookUserPost[]>([]);
+  const [cloudAds, setCloudAds] = useState<CloudBusinessAd[]>([]);
+  const [visibleCloudAdCount, setVisibleCloudAdCount] = useState(1);
+  const [activeCloudAdChat, setActiveCloudAdChat] = useState<CloudBusinessAd | null>(null);
+  const [activeCloudThread, setActiveCloudThread] = useState<CloudAdThread | null>(null);
+  const [cloudChatInput, setCloudChatInput] = useState('');
   const [feedSession, setFeedSession] = useState<FacebookFeedSession | null>(null);
   const [feedPosts, setFeedPosts] = useState<FacebookFeedPost[]>([]);
   const [stories, setStories] = useState<FacebookStoryItem[]>([]);
@@ -607,6 +620,40 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
       window.removeEventListener('meta_suite_state_changed', onStateChanged);
     };
   }, [activeAccount?.id, efbItemId]);
+
+  // Subscribe to active Purely business cloud ads (shown slowly proportional to ad budget)
+  useEffect(() => {
+    if (!activeAccount?.id) return;
+    const unsub = subscribeActiveCloudBusinessAds((ads) => {
+      setCloudAds(ads);
+    });
+    return () => unsub();
+  }, [activeAccount?.id]);
+
+  // Gradually reveal cloud ads over time rather than flooding the timeline
+  useEffect(() => {
+    if (cloudAds.length <= 1) {
+      setVisibleCloudAdCount(1);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setVisibleCloudAdCount((prev) => (prev < Math.min(cloudAds.length, 5) ? prev + 1 : prev));
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [cloudAds.length]);
+
+  // Subscribe to active cloud ad inquiry thread when viewer opens Send message modal
+  useEffect(() => {
+    if (!activeCloudAdChat || !activeAccount?.id) {
+      setActiveCloudThread(null);
+      return;
+    }
+    const tid = makeCloudThreadId(activeCloudAdChat.cloudAdId, activeAccount.id);
+    const unsub = subscribeSingleCloudThread(tid, (thread) => {
+      setActiveCloudThread(thread);
+    });
+    return () => unsub();
+  }, [activeCloudAdChat, activeAccount?.id]);
 
   // Live 1-second timer tick for OTP resend countdown (works with Skip Time!)
   useEffect(() => {
@@ -2795,6 +2842,51 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
                 );
               })}
 
+            {/* Cloud-Connected Purely Business Sponsored Ads (shown slowly proportional to budget) */}
+            {activeTab === 'home' &&
+              cloudAds
+                .filter((ad) => ad.advertiserAccountId !== activeAccount?.id)
+                .slice(0, visibleCloudAdCount)
+                .map((ad) => (
+                  <article key={ad.cloudAdId} className={`${cardBg} mb-2`}>
+                    <div className="px-3.5 pt-3 pb-2 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#1877F2] to-sky-500 text-white font-black text-[15px] flex items-center justify-center shrink-0">
+                          {(ad.advertiserName[0] || 'B').toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-bold leading-tight truncate">{ad.advertiserName}</p>
+                          <div className={`flex items-center gap-1 text-[11px] mt-0.5 ${mutedText}`}>
+                            <span>Sponsored</span>
+                            <span aria-hidden="true">·</span>
+                            <Globe className="w-3 h-3" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <p className="px-3.5 pb-2.5 text-[14.5px] leading-relaxed whitespace-pre-line">
+                      {ad.postText}
+                    </p>
+                    <div className={`px-3.5 py-2.5 border-t ${hairline} flex items-center justify-between gap-3 ${isDark ? 'bg-white/5' : 'bg-slate-50'}`}>
+                      <div className="min-w-0">
+                        <p className={`text-[10.5px] ${mutedText}`}>Messenger</p>
+                        <p className="text-[12.5px] font-bold truncate">Chat with {ad.advertiserName}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCloudAdChat(ad);
+                          setActiveCloudThread(null);
+                          setCloudChatInput('');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#1877F2] hover:bg-[#166FE5] text-white text-[12px] font-bold shrink-0 cursor-pointer"
+                      >
+                        Send message
+                      </button>
+                    </div>
+                  </article>
+                ))}
+
             {/* Procedural 1,200+ Unique Posts Feed (Batched 20 at a time) */}
             {visibleFeedPosts.map((post) => {
               const isFollowing = followedCreatorIdSet.has(post.creatorId);
@@ -4654,6 +4746,102 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
           }}
           onTriggerNotification={onTriggerNotification}
         />
+      )}
+
+      {/* Cloud-Connected Business Ad Messenger Modal */}
+      {activeCloudAdChat && activeAccount && (
+        <div className="absolute inset-0 z-[72] bg-black/55 backdrop-blur-[1px] flex items-end justify-center">
+          <div className={`w-full max-w-md h-[72%] rounded-t-3xl flex flex-col overflow-hidden shadow-2xl ${cardBg}`}>
+            <div className={`px-4 py-3 border-b ${hairline} flex items-center justify-between gap-2 shrink-0`}>
+              <div className="min-w-0">
+                <p className="text-[14px] font-bold truncate">{activeCloudAdChat.advertiserName}</p>
+                <p className={`text-[10.5px] ${mutedText}`}>Cloud-connected ad inquiry</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveCloudAdChat(null)}
+                className="w-8 h-8 rounded-full bg-slate-500/15 flex items-center justify-center cursor-pointer"
+                aria-label="Close cloud chat"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2">
+              {(!activeCloudThread || activeCloudThread.messages.length === 0) ? (
+                <p className={`text-center text-[12px] py-8 ${mutedText}`}>
+                  Start a conversation with {activeCloudAdChat.advertiserName} about this sponsored post.
+                </p>
+              ) : (
+                activeCloudThread.messages.map((m) => {
+                  const mine = m.sender === 'viewer';
+                  return (
+                    <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className={`max-w-[80%] px-3 py-2 rounded-2xl text-[13px] leading-snug ${
+                          mine
+                            ? 'bg-[#1877F2] text-white rounded-br-sm'
+                            : isDark
+                              ? 'bg-[#3A3B3C] text-white rounded-bl-sm'
+                              : 'bg-slate-200 text-slate-900 rounded-bl-sm'
+                        }`}
+                      >
+                        <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <div className={`p-3 pb-6 border-t ${hairline} flex items-center gap-2 shrink-0`}>
+              <input
+                type="text"
+                value={cloudChatInput}
+                onChange={(e) => setCloudChatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && cloudChatInput.trim()) {
+                    const txt = cloudChatInput.trim();
+                    setCloudChatInput('');
+                    void sendCloudAdMessage({
+                      ad: activeCloudAdChat,
+                      viewerAccountId: activeAccount.id,
+                      viewerName: activeAccount.fullName,
+                      viewerCountry: activeAccount.accountCountry || 'Nigeria',
+                      sender: 'viewer',
+                      text: txt,
+                      existingMessages: activeCloudThread?.messages || [],
+                    });
+                  }
+                }}
+                placeholder={`Message ${activeCloudAdChat.advertiserName}...`}
+                className={`flex-1 min-w-0 rounded-full px-3.5 py-2 text-[12.5px] outline-none ${
+                  isDark ? 'bg-[#3A3B3C] text-white placeholder:text-zinc-400' : 'bg-slate-100 text-slate-900'
+                }`}
+              />
+              <button
+                type="button"
+                disabled={!cloudChatInput.trim()}
+                onClick={() => {
+                  const txt = cloudChatInput.trim();
+                  if (!txt) return;
+                  setCloudChatInput('');
+                  void sendCloudAdMessage({
+                    ad: activeCloudAdChat,
+                    viewerAccountId: activeAccount.id,
+                    viewerName: activeAccount.fullName,
+                    viewerCountry: activeAccount.accountCountry || 'Nigeria',
+                    sender: 'viewer',
+                    text: txt,
+                    existingMessages: activeCloudThread?.messages || [],
+                  });
+                }}
+                className="w-9 h-9 rounded-full bg-[#1877F2] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Send cloud message"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* FULL-SCREEN "Switching profile..." OVERLAY (Matches Reference Screenshot 1) */}

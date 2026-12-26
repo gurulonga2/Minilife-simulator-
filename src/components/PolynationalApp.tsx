@@ -81,6 +81,7 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
 }) => {
   // Navigation layout: 'dashboard' | 'wire' | 'bridge' | 'cards' | 'settings' | 'receipt'
   const [currentScreen, setCurrentScreen] = useState<'dashboard' | 'wire' | 'bridge' | 'cards' | 'settings' | 'receipt'>('dashboard');
+  const [swiftCopied, setSwiftCopied] = useState(false);
 
   // Core wallets persistence
   const [wallets, setWallets] = useState<Record<'usd' | 'eur' | 'gbp' | 'ngn', number>>(() => {
@@ -1828,7 +1829,27 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-slate-400">SWIFT Routing Terminal</span>
-                  <span className="font-extrabold text-amber-400 font-mono">PNAT_US_NYXX_01</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-extrabold text-amber-400 font-mono">PNAT_US_NYXX_01</span>
+                    <button
+                      type="button"
+                      id="pn_copy_swift_btn"
+                      onClick={() => {
+                        try {
+                          void navigator.clipboard?.writeText('PNAT_US_NYXX_01');
+                        } catch {
+                          // fallback below
+                        }
+                        setSwiftCopied(true);
+                        window.setTimeout(() => setSwiftCopied(false), 1800);
+                      }}
+                      className="p-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-amber-400 hover:text-amber-300 transition active:scale-95 cursor-pointer"
+                      aria-label="Copy SWIFT Routing Terminal"
+                      title={swiftCopied ? 'Copied!' : 'Copy SWIFT Routing Terminal'}
+                    >
+                      {swiftCopied ? <Check className="w-3.5 h-3.5 text-[#00C37A]" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-slate-400">Default Carousel Focus</span>

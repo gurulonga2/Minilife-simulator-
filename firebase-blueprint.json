@@ -189,6 +189,37 @@
         "createdAt": { "type": "number" }
       },
       "required": ["codeKey", "code", "brand", "amount", "ownerUid", "createdAt"]
+    },
+    "fb_cloud_ads": {
+      "title": "Meta Business Cloud Ads",
+      "description": "Cloud-connected Purely business Get messages ads shown slowly across Facebook timelines",
+      "type": "object",
+      "properties": {
+        "cloudAdId": { "type": "string" },
+        "localAdId": { "type": "string" },
+        "advertiserAccountId": { "type": "string" },
+        "advertiserName": { "type": "string" },
+        "postText": { "type": "string" },
+        "country": { "type": "string" },
+        "dailyBudgetNGN": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "paused", "completed"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["cloudAdId", "advertiserAccountId", "advertiserName", "status", "createdAt"]
+    },
+    "fb_cloud_threads": {
+      "title": "Meta Cloud Ad Messenger Threads",
+      "description": "Two-way cloud inquiries connecting Facebook viewers to Purely business advertisers",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "cloudAdId": { "type": "string" },
+        "advertiserAccountId": { "type": "string" },
+        "viewerAccountId": { "type": "string" },
+        "viewerName": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["threadId", "cloudAdId", "advertiserAccountId", "viewerAccountId", "updatedAt"]
     }
   },
   "firestore": {
@@ -231,6 +262,14 @@
     "/cardcosmic_ecodes/{codeKey}": {
       "schema": "cardcosmic_ecodes",
       "description": "Cloud gift card e-codes shared across users and deleted upon redemption"
+    },
+    "/fb_cloud_ads/{cloudAdId}": {
+      "schema": "fb_cloud_ads",
+      "description": "Active Purely business cloud-connected ads"
+    },
+    "/fb_cloud_threads/{threadId}": {
+      "schema": "fb_cloud_threads",
+      "description": "Real-time cloud Messenger threads for Purely business ads"
     }
   }
 }

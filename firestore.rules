@@ -115,6 +115,18 @@ service cloud.firestore {
         allow read, write: if true;
       }
     }
+    match /fb_cloud_ads/{cloudAdId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
+    match /fb_cloud_threads/{threadId} {
+      allow read, write: if true;
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
     match /{document=**} {
       allow read, write: if true;
     }
