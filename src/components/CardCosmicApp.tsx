@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   CreditCard,
   Send,
@@ -11,110 +11,38 @@ import {
   CheckCircle2,
   AlertCircle,
   Wallet,
+  X,
+  Cloud,
+  RefreshCw,
 } from 'lucide-react';
+import {
+  CARDCOSMIC_ACCOUNT_NAME,
+  CARDCOSMIC_BANK_NAME,
+  GIFT_CARD_RATES,
+  createCloudGiftCardECode,
+  findMatchingCardCosmicMoniPayTx,
+  generatePaystackAccountNumber,
+  getActiveMoniPayAccountNumber,
+  getCardCosmicDeviceOwnerId,
+  getCurrentOwnerEmail,
+  markCardCosmicTxConsumed,
+  readCardCosmicCheckoutSession,
+  redeemAndDeleteCloudECode,
+  resolveCardCosmicOwnerUid,
+  subscribeToUserCloudECodes,
+  writeCardCosmicCheckoutSession,
+  type CardCosmicCheckoutSession,
+  type CloudGiftCardECode,
+  type GiftCardRateEntry,
+} from '../lib/cardCosmicCloud';
+
+export { GIFT_CARD_RATES, type GiftCardRateEntry };
 
 interface CardCosmicAppProps {
   systemTime: Date;
   onTriggerNotification: (title: string, body: string) => void;
   addLog: (msg: string) => void;
-}
-
-export interface GiftCardRateEntry {
-  brand: string;
-  buyRate: number;
-  sellRate: number;
-  prefix: string;
-}
-
-export const GIFT_CARD_RATES: GiftCardRateEntry[] = [
-  { brand: 'Amazon US', buyRate: 1350, sellRate: 1200, prefix: 'AMZ' },
-  { brand: 'Apple US', buyRate: 1400, sellRate: 1250, prefix: 'APL' },
-  { brand: 'Steam US', buyRate: 1380, sellRate: 1230, prefix: 'STM' },
-  { brand: 'Google Play US', buyRate: 1300, sellRate: 1150, prefix: 'GPL' },
-  { brand: 'Razer Gold US', buyRate: 1350, sellRate: 1200, prefix: 'RZR' },
-  { brand: 'eBay US', buyRate: 1250, sellRate: 1100, prefix: 'EBY' },
-  { brand: 'Sephora US', buyRate: 1200, sellRate: 1050, prefix: 'SPH' },
-  { brand: 'Walmart US', buyRate: 1200, sellRate: 1050, prefix: 'WMT' },
-  { brand: 'Visa US', buyRate: 1300, sellRate: 1150, prefix: 'VSA' },
-  { brand: 'Mastercard US', buyRate: 1300, sellRate: 1150, prefix: 'MCD' },
-  { brand: 'American Express US', buyRate: 1250, sellRate: 1100, prefix: 'AMX' },
-  { brand: 'Xbox US', buyRate: 1300, sellRate: 1150, prefix: 'XBX' },
-  { brand: 'PlayStation US', buyRate: 1350, sellRate: 1200, prefix: 'PSN' },
-  { brand: 'Nike US', buyRate: 1200, sellRate: 1050, prefix: 'NKE' },
-  { brand: 'Best Buy US', buyRate: 1250, sellRate: 1100, prefix: 'BBY' },
-  { brand: 'GameStop US', buyRate: 1250, sellRate: 1100, prefix: 'GST' },
-  { brand: 'Roblox US', buyRate: 1200, sellRate: 1050, prefix: 'RBX' },
-  { brand: "Macy's US", buyRate: 1150, sellRate: 1000, prefix: 'MCY' },
-  { brand: 'Foot Locker US', buyRate: 1150, sellRate: 1000, prefix: 'FTL' },
-  { brand: 'Nordstrom US', buyRate: 1200, sellRate: 1050, prefix: 'NRD' },
-  { brand: 'Home Depot US', buyRate: 1200, sellRate: 1050, prefix: 'HDP' },
-];
-
-export const CARDCOSMIC_ECODES_KEY = 'cardcosmic_delivered_ecodes';
-const LEGACY_ECODES_KEY = 'shopwithscrip_delivered_ecodes';
-
-export interface StoredECode {
-  id: string;
-  brand: string;
-  amount: number;
-  code: string;
-  pin?: string;
-  deliveredAt?: string;
-  accountEmail?: string;
-  isExternal?: boolean;
-  source?: string;
-}
-
-const cleanCodeCompare = (s: string) => String(s || '').replace(/[\s-]/g, '').toUpperCase();
-
-const normalizeBrandForMatch = (b: string) =>
-  String(b || '')
-    .toLowerCase()
-    .replace(/\bus\b/g, '')
-    .replace(/[^a-z0-9]/g, '');
-
-export function readStoredECodes(): StoredECode[] {
-  const merged: StoredECode[] = [];
-  const seen = new Set<string>();
-
-  const loadFromKey = (key: string) => {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return;
-      parsed.forEach((item: any) => {
-        if (!item || !item.code) return;
-        const norm = cleanCodeCompare(item.code);
-        if (seen.has(norm)) return;
-        seen.add(norm);
-        merged.push({
-          id: String(item.id || `gc_${norm}`),
-          brand: String(item.brand || 'Gift Card').trim(),
-          amount: parseFloat(item.amount || '0') || 0,
-          code: String(item.code).trim().toUpperCase(),
-          pin: item.pin ? String(item.pin).trim() : undefined,
-          deliveredAt: item.deliveredAt ? String(item.deliveredAt) : undefined,
-          accountEmail: item.accountEmail ? String(item.accountEmail) : undefined,
-          isExternal: Boolean(item.isExternal),
-          source: item.source ? String(item.source) : undefined,
-        });
-      });
-    } catch {}
-  };
-
-  loadFromKey(CARDCOSMIC_ECODES_KEY);
-  loadFromKey(LEGACY_ECODES_KEY);
-  return merged;
-}
-
-export function writeStoredECodes(items: StoredECode[]): void {
-  try {
-    localStorage.setItem(CARDCOSMIC_ECODES_KEY, JSON.stringify(items));
-    if (localStorage.getItem(LEGACY_ECODES_KEY) !== null) {
-      localStorage.removeItem(LEGACY_ECODES_KEY);
-    }
-  } catch {}
+  setActiveApp?: (appId: string | null) => void;
 }
 
 export interface CosmicOrder {
@@ -131,19 +59,11 @@ export interface CosmicOrder {
   timestamp: string;
 }
 
-const generateSegment = (len: number) => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < len; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return out;
-};
-
-const generateGiftCardCode = (prefix: string) =>
-  `${prefix}-${generateSegment(4)}-${generateSegment(4)}-${generateSegment(4)}`;
-
-const generatePin = () => String(Math.floor(1000 + Math.random() * 9000));
+const normalizeBrandForMatch = (b: string) =>
+  String(b || '')
+    .toLowerCase()
+    .replace(/\bus\b/g, '')
+    .replace(/[^a-z0-9]/g, '');
 
 const QUICK_USD_AMOUNTS = [25, 50, 100, 200, 500];
 
@@ -151,18 +71,13 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
   systemTime,
   onTriggerNotification,
   addLog,
+  setActiveApp,
 }) => {
   const [screen, setScreen] = useState<'dashboard' | 'buy' | 'sell' | 'codes' | 'withdraw' | 'rates'>('dashboard');
 
   // Card Cosmic Naira balance
   const [nairaBalance, setNairaBalance] = useState<number>(() => {
     const saved = localStorage.getItem('cardcosmic_naira_balance');
-    return saved ? parseFloat(saved) || 0 : 0;
-  });
-
-  // Live MoniPay balance for buying gift cards directly
-  const [monipayBalance, setMonipayBalance] = useState<number>(() => {
-    const saved = localStorage.getItem('monipay_balance');
     return saved ? parseFloat(saved) || 0 : 0;
   });
 
@@ -184,18 +99,19 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
     return [];
   });
 
-  // Stored E-Codes Vault state
-  const [storedCodes, setStoredCodes] = useState<StoredECode[]>(() => readStoredECodes());
-  const [usedCodes, setUsedCodes] = useState<string[]>(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem('cardcosmic_used_ecodes') || '[]');
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  // Cloud owner identity & live cloud e-codes
+  const [ownerUid, setOwnerUid] = useState<string>(() => getCardCosmicDeviceOwnerId());
+  const [cloudCodes, setCloudCodes] = useState<CloudGiftCardECode[]>([]);
+  const [isLoadingCodes, setIsLoadingCodes] = useState<boolean>(true);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  // Active persistent Paystack checkout modal (survives app switches!)
+  const [checkoutSession, setCheckoutSession] = useState<CardCosmicCheckoutSession | null>(() =>
+    readCardCosmicCheckoutSession()
+  );
+  const [payModalError, setPayModalError] = useState<string>('');
+  const [isConfirmingPay, setIsConfirmingPay] = useState<boolean>(false);
+  const autoConfirmInFlightRef = useRef<boolean>(false);
 
   useEffect(() => {
     localStorage.setItem('cardcosmic_naira_balance', nairaBalance.toString());
@@ -209,23 +125,35 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
     localStorage.setItem('cardcosmic_orders', JSON.stringify(orders));
   }, [orders]);
 
+  // Resolve Firebase Auth UID cleanly for cloud sync
   useEffect(() => {
-    const syncExternal = () => {
-      const mp = localStorage.getItem('monipay_balance');
-      setMonipayBalance(mp ? parseFloat(mp) || 0 : 0);
-      setStoredCodes(readStoredECodes());
-      try {
-        const parsed = JSON.parse(localStorage.getItem('cardcosmic_used_ecodes') || '[]');
-        setUsedCodes(Array.isArray(parsed) ? parsed : []);
-      } catch {}
-    };
-    window.addEventListener('monipay_external_update', syncExternal);
-    window.addEventListener('storage', syncExternal);
+    let active = true;
+    resolveCardCosmicOwnerUid().then((uid) => {
+      if (active && uid) setOwnerUid(uid);
+    });
     return () => {
-      window.removeEventListener('monipay_external_update', syncExternal);
-      window.removeEventListener('storage', syncExternal);
+      active = false;
     };
   }, []);
+
+  // Subscribe to this user's active cloud e-codes (auto-updates when deleted/redeemed by anyone!)
+  useEffect(() => {
+    if (!ownerUid) return;
+    setIsLoadingCodes(true);
+    const unsub = subscribeToUserCloudECodes(
+      ownerUid,
+      (items) => {
+        setCloudCodes(items);
+        setIsLoadingCodes(false);
+      },
+      () => {
+        setIsLoadingCodes(false);
+      }
+    );
+    return () => {
+      unsub();
+    };
+  }, [ownerUid]);
 
   const ratesMap = useMemo(() => {
     const map: Record<string, GiftCardRateEntry> = {};
@@ -244,119 +172,56 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
     });
   };
 
-  const handleCopy = (text: string) => {
+  const handleCopy = (text: string, key?: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
-    setCopiedCode(text);
-    setTimeout(() => setCopiedCode((prev) => (prev === text ? null : prev)), 1800);
+    const id = key || text;
+    setCopiedKey(id);
+    setTimeout(() => setCopiedKey((prev) => (prev === id ? null : prev)), 1800);
   };
 
-  // ================= BUY GIFT CARD E-CODE =================
-  const [buyBrand, setBuyBrand] = useState<string>(GIFT_CARD_RATES[0].brand);
-  const [buyUsd, setBuyUsd] = useState<string>('50');
-  const [buyPaymentSource, setBuyPaymentSource] = useState<'monipay' | 'cardcosmic'>('monipay');
-  const [buyError, setBuyError] = useState<string>('');
-  const [isProcessingBuy, setIsProcessingBuy] = useState<boolean>(false);
-  const [lastPurchased, setLastPurchased] = useState<StoredECode | null>(null);
-
-  const selectedBuyRate = ratesMap[buyBrand]?.buyRate ?? 1200;
-  const buyUsdNum = parseFloat(buyUsd);
-  const buyTotalNaira = !isNaN(buyUsdNum) && buyUsdNum > 0 ? buyUsdNum * selectedBuyRate : 0;
-
-  const handleBuySubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setBuyError('');
-    setLastPurchased(null);
-
-    if (isNaN(buyUsdNum) || buyUsdNum <= 0) {
-      setBuyError('Please enter a valid USD amount.');
-      return;
-    }
-
-    const totalCost = buyUsdNum * selectedBuyRate;
-    const latestMoni = parseFloat(localStorage.getItem('monipay_balance') || '0') || 0;
-
-    if (buyPaymentSource === 'monipay' && totalCost > latestMoni) {
-      setBuyError(`Insufficient MoniPay balance. You need ₦${totalCost.toLocaleString()} (Available: ₦${latestMoni.toLocaleString()}).`);
-      return;
-    }
-    if (buyPaymentSource === 'cardcosmic' && totalCost > nairaBalance) {
-      setBuyError(`Insufficient Card Cosmic balance. You need ₦${totalCost.toLocaleString()} (Available: ₦${nairaBalance.toLocaleString()}).`);
-      return;
-    }
-
-    setIsProcessingBuy(true);
-
-    setTimeout(() => {
-      setIsProcessingBuy(false);
-
-      const entry = ratesMap[buyBrand] || GIFT_CARD_RATES[0];
-      const eCode = generateGiftCardCode(entry.prefix);
-      const pin = generatePin();
+  const finalizePurchasedECode = useCallback(
+    async (params: {
+      brand: string;
+      prefix: string;
+      usdAmount: number;
+      buyRate: number;
+      totalNgn: number;
+      paymentLabel: string;
+      monipayTxId?: string;
+    }): Promise<CloudGiftCardECode> => {
       const nowTimeStr =
         systemTime.toLocaleDateString() +
         ' ' +
         systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const activeUid = await resolveCardCosmicOwnerUid();
+      setOwnerUid(activeUid);
+      const ownerEmail = getCurrentOwnerEmail();
 
-      if (buyPaymentSource === 'monipay') {
-        const freshMoni = parseFloat(localStorage.getItem('monipay_balance') || '0') || 0;
-        const nextMoni = Math.max(0, freshMoni - totalCost);
-        localStorage.setItem('monipay_balance', nextMoni.toString());
-        setMonipayBalance(nextMoni);
+      const cloudCard = await createCloudGiftCardECode({
+        brand: params.brand,
+        prefix: params.prefix,
+        amount: params.usdAmount,
+        buyRate: params.buyRate,
+        totalPaidNgn: params.totalNgn,
+        deliveredAt: nowTimeStr,
+        ownerUid: activeUid,
+        ownerEmail,
+      });
 
-        let moniTxs: any[] = [];
-        try {
-          moniTxs = JSON.parse(localStorage.getItem('monipay_transactions') || '[]');
-          if (!Array.isArray(moniTxs)) moniTxs = [];
-        } catch {
-          moniTxs = [];
-        }
-
-        moniTxs.unshift({
-          id: 'moni_cc_buy_' + Date.now(),
-          type: 'outbound',
-          title: 'Card Cosmic Exchange Ltd',
-          subtitle: `${buyBrand} $${buyUsdNum} E-Code`,
-          amount: totalCost,
-          timeStr: nowTimeStr,
-          refId: 'CC-BUY-' + Math.floor(10000000 + Math.random() * 90000000),
-          senderName: 'Account Holder',
-          receiverName: 'Card Cosmic Exchange Ltd',
-          bankName: 'Card Cosmic Store',
-          accountNo: 'CC-' + entry.prefix,
-          processingStatus: 'Successful',
-        });
-
-        localStorage.setItem('monipay_transactions', JSON.stringify(moniTxs));
-        window.dispatchEvent(new Event('monipay_external_update'));
-      } else {
-        setNairaBalance((prev) => Math.max(0, prev - totalCost));
+      if (params.monipayTxId) {
+        markCardCosmicTxConsumed(params.monipayTxId);
       }
 
-      const newStored: StoredECode = {
-        id: 'cc_gc_' + Date.now(),
-        brand: buyBrand,
-        amount: buyUsdNum,
-        code: eCode,
-        pin,
-        deliveredAt: nowTimeStr,
-        source: 'Card Cosmic',
-      };
-
-      const existing = readStoredECodes();
-      const updatedVault = [newStored, ...existing];
-      writeStoredECodes(updatedVault);
-      setStoredCodes(updatedVault);
-
       const buyOrder: CosmicOrder = {
-        id: 'cosmic_buy_' + Date.now(),
+        id: 'cosmic_buy_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
         type: 'Buy',
-        brand: buyBrand,
-        usdAmount: buyUsdNum,
-        rateApplied: selectedBuyRate,
-        nairaAmount: totalCost,
+        brand: params.brand,
+        usdAmount: params.usdAmount,
+        rateApplied: params.buyRate,
+        nairaAmount: params.totalNgn,
         status: 'Completed',
-        eCode,
-        pin,
+        eCode: cloudCard.code,
+        pin: cloudCard.pin,
         timestamp: nowTimeStr,
       };
       setOrders((prev) => [buyOrder, ...prev]);
@@ -366,23 +231,170 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
         new CustomEvent('send_virtual_mail', {
           detail: {
             sender: 'Card Cosmic E-Codes',
-            subject: `Your $${buyUsdNum} ${buyBrand} E-Code is Ready`,
-            preview: `E-Code: ${eCode} | PIN: ${pin}`,
-            body: `Thank you for purchasing on Card Cosmic!\n\nYour Digital Gift Card Details:\n- Brand: ${buyBrand}\n- Face Value: $${buyUsdNum} USD\n- E-Code: ${eCode}\n- PIN: ${pin}\n- Total Paid: ₦${totalCost.toLocaleString()} (₦${selectedBuyRate.toLocaleString()}/$1)\n- Delivered: ${nowTimeStr}\n\nYour e-code is also saved inside My E-Codes in Card Cosmic so you can copy or sell it anytime.`,
+            subject: `Your $${params.usdAmount} ${params.brand} E-Code is Ready`,
+            preview: `E-Code: ${cloudCard.code} | PIN: ${cloudCard.pin}`,
+            body: `Thank you for purchasing on Card Cosmic!\n\nYour Digital Gift Card Details:\n- Brand: ${params.brand}\n- Face Value: $${params.usdAmount} USD\n- E-Code: ${cloudCard.code}\n- PIN: ${cloudCard.pin}\n- Total Paid: ₦${params.totalNgn.toLocaleString()} (₦${params.buyRate.toLocaleString()}/$1)\n- Payment Method: ${params.paymentLabel}\n- Delivered: ${nowTimeStr}\n\nThis e-code is stored live in the cloud. Anyone you share it with can redeem it on Card Cosmic — once redeemed, it is permanently deleted.`,
           },
         })
       );
 
-      setLastPurchased(newStored);
       onTriggerNotification(
         'Card Cosmic E-Code Delivered',
-        `Purchased $${buyUsdNum} ${buyBrand} (${eCode}) for ₦${totalCost.toLocaleString()}.`
+        `Purchased $${params.usdAmount} ${params.brand} (${cloudCard.code}). Saved to My E-Codes.`
       );
-      addLog(`Card Cosmic: Bought $${buyUsdNum} ${buyBrand} e-code (${eCode}) for ₦${totalCost.toLocaleString()}.`);
-    }, 1200);
+      addLog(
+        `Card Cosmic: Bought cloud $${params.usdAmount} ${params.brand} e-code (${cloudCard.code}) for ₦${params.totalNgn.toLocaleString()} via ${params.paymentLabel}.`
+      );
+
+      return cloudCard;
+    },
+    [systemTime, onTriggerNotification, addLog]
+  );
+
+  // ================= BUY GIFT CARD E-CODE =================
+  const [buyBrand, setBuyBrand] = useState<string>(GIFT_CARD_RATES[0].brand);
+  const [buyUsd, setBuyUsd] = useState<string>('50');
+  const [buyPaymentSource, setBuyPaymentSource] = useState<'monipay' | 'cardcosmic'>('monipay');
+  const [buyError, setBuyError] = useState<string>('');
+  const [isProcessingBuy, setIsProcessingBuy] = useState<boolean>(false);
+  const [lastPurchased, setLastPurchased] = useState<CloudGiftCardECode | null>(null);
+
+  const selectedBuyRate = ratesMap[buyBrand]?.buyRate ?? 1200;
+  const buyUsdNum = parseFloat(buyUsd);
+  const buyTotalNaira = !isNaN(buyUsdNum) && buyUsdNum > 0 ? buyUsdNum * selectedBuyRate : 0;
+
+  const handleConfirmPaystackTransfer = useCallback(
+    async (sessionArg?: CardCosmicCheckoutSession | null, isAuto = false) => {
+      const activeSession = sessionArg ?? readCardCosmicCheckoutSession();
+      if (!activeSession) return;
+      if (autoConfirmInFlightRef.current) return;
+
+      const matchedTxId = findMatchingCardCosmicMoniPayTx(activeSession);
+      if (!matchedTxId) {
+        if (!isAuto) {
+          setPayModalError(
+            `Payment not yet detected in MoniPay. Transfer ₦${activeSession.totalNgn.toLocaleString()} to ${CARDCOSMIC_BANK_NAME} · ${activeSession.accountNumber} (${CARDCOSMIC_ACCOUNT_NAME}) in MoniPay, then tap Confirm.`
+          );
+        }
+        return;
+      }
+
+      autoConfirmInFlightRef.current = true;
+      setIsConfirmingPay(true);
+      setPayModalError('');
+
+      try {
+        // Reserve tx immediately to avoid duplicate issuance on rapid re-clicks
+        markCardCosmicTxConsumed(matchedTxId);
+        const cloudCard = await finalizePurchasedECode({
+          brand: activeSession.brand,
+          prefix: activeSession.prefix,
+          usdAmount: activeSession.usdAmount,
+          buyRate: activeSession.buyRate,
+          totalNgn: activeSession.totalNgn,
+          paymentLabel: `MoniPay (${CARDCOSMIC_BANK_NAME} • ${activeSession.accountNumber})`,
+          monipayTxId: matchedTxId,
+        });
+
+        writeCardCosmicCheckoutSession(null);
+        setCheckoutSession(null);
+        setLastPurchased(cloudCard);
+        setScreen('buy');
+      } catch (err: any) {
+        setPayModalError(err?.message || 'Could not generate your cloud e-code. Please try confirming again.');
+      } finally {
+        setIsConfirmingPay(false);
+        autoConfirmInFlightRef.current = false;
+      }
+    },
+    [finalizePurchasedECode]
+  );
+
+  // Listen for MoniPay payment updates and auto-confirm when the pending checkout is paid
+  useEffect(() => {
+    const syncCheckout = () => {
+      const latest = readCardCosmicCheckoutSession();
+      setCheckoutSession(latest);
+      if (latest && (latest.status === 'paid' || findMatchingCardCosmicMoniPayTx(latest))) {
+        void handleConfirmPaystackTransfer(latest, true);
+      }
+    };
+    window.addEventListener('cardcosmic_checkout_updated', syncCheckout);
+    window.addEventListener('monipay_external_update', syncCheckout);
+    window.addEventListener('storage', syncCheckout);
+    syncCheckout();
+    return () => {
+      window.removeEventListener('cardcosmic_checkout_updated', syncCheckout);
+      window.removeEventListener('monipay_external_update', syncCheckout);
+      window.removeEventListener('storage', syncCheckout);
+    };
+  }, [handleConfirmPaystackTransfer]);
+
+  const handleBuySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBuyError('');
+    setLastPurchased(null);
+
+    if (isNaN(buyUsdNum) || buyUsdNum <= 0) {
+      setBuyError('Please enter a valid USD amount.');
+      return;
+    }
+
+    const entry = ratesMap[buyBrand] || GIFT_CARD_RATES[0];
+    const totalCost = buyUsdNum * entry.buyRate;
+
+    if (buyPaymentSource === 'monipay') {
+      // Generate unique Paystack account number & open persistent payment modal
+      const session: CardCosmicCheckoutSession = {
+        id: 'cc_pay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        brand: entry.brand,
+        prefix: entry.prefix,
+        usdAmount: buyUsdNum,
+        buyRate: entry.buyRate,
+        totalNgn: totalCost,
+        accountNumber: generatePaystackAccountNumber(),
+        accountName: CARDCOSMIC_ACCOUNT_NAME,
+        bankName: CARDCOSMIC_BANK_NAME,
+        status: 'awaiting_payment',
+        createdAt: Date.now(),
+      };
+      setPayModalError('');
+      writeCardCosmicCheckoutSession(session);
+      setCheckoutSession(session);
+      addLog(
+        `Card Cosmic: Generated ${CARDCOSMIC_BANK_NAME} account ${session.accountNumber} (${CARDCOSMIC_ACCOUNT_NAME}) for ₦${totalCost.toLocaleString()}.`
+      );
+      return;
+    }
+
+    // Pay with Card Cosmic internal Naira balance
+    if (totalCost > nairaBalance) {
+      setBuyError(
+        `Insufficient Card Cosmic balance. You need ₦${totalCost.toLocaleString()} (Available: ₦${nairaBalance.toLocaleString()}).`
+      );
+      return;
+    }
+
+    setIsProcessingBuy(true);
+    try {
+      const cloudCard = await finalizePurchasedECode({
+        brand: entry.brand,
+        prefix: entry.prefix,
+        usdAmount: buyUsdNum,
+        buyRate: entry.buyRate,
+        totalNgn: totalCost,
+        paymentLabel: 'Card Cosmic Balance',
+      });
+      setNairaBalance((prev) => Math.max(0, prev - totalCost));
+      setLastPurchased(cloudCard);
+    } catch (err: any) {
+      setBuyError(err?.message || 'Failed to generate cloud e-code. Please check your connection and try again.');
+    } finally {
+      setIsProcessingBuy(false);
+    }
   };
 
-  // ================= SELL GIFT CARD E-CODE =================
+  // ================= SELL / REDEEM GIFT CARD E-CODE (CLOUD ATOMIC DELETE) =================
   const [sellBrand, setSellBrand] = useState<string>(GIFT_CARD_RATES[0].brand);
   const [sellUsd, setSellUsd] = useState<string>('');
   const [sellECode, setSellECode] = useState<string>('');
@@ -392,7 +404,7 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
 
   const selectedSellRate = ratesMap[sellBrand]?.sellRate ?? 1000;
 
-  const openSellWithCode = (item: StoredECode) => {
+  const openSellWithCode = (item: CloudGiftCardECode) => {
     const matched = findRateEntry(item.brand);
     setSellBrand(matched ? matched.brand : GIFT_CARD_RATES[0].brand);
     setSellUsd(String(item.amount));
@@ -402,7 +414,7 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
     setScreen('sell');
   };
 
-  const handleSellSubmit = (e: React.FormEvent) => {
+  const handleSellSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSellError('');
 
@@ -416,21 +428,7 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
       return;
     }
 
-    const usedEcodesStr = localStorage.getItem('cardcosmic_used_ecodes') || '[]';
-    let usedList: string[] = [];
-    try {
-      const parsed = JSON.parse(usedEcodesStr);
-      if (Array.isArray(parsed)) usedList = parsed;
-    } catch {}
-
     const cleanCode = sellECode.trim().toUpperCase();
-    const targetClean = cleanCodeCompare(cleanCode);
-
-    if (usedList.some((c) => cleanCodeCompare(c) === targetClean)) {
-      setSellError('Gift Card Already Used: This e-code has already been redeemed on Card Cosmic.');
-      return;
-    }
-
     const rate = ratesMap[sellBrand]?.sellRate ?? 1000;
     const nairaVal = usdVal * rate;
 
@@ -458,85 +456,18 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
     setOrders((prev) => [newOrder, ...prev]);
     setPendingTotal((prev) => prev + nairaVal);
 
-    setTimeout(() => {
-      setIsProcessingSale(false);
+    try {
+      // Brief natural verification feel
+      await new Promise((r) => setTimeout(r, 1200));
 
-      const knownECodes: { brand: string; amount: number; code: string; pin?: string }[] = [];
-
-      // 1. Read from Card Cosmic vault (plus any legacy migrated codes)
-      readStoredECodes().forEach((item) => {
-        knownECodes.push({
-          brand: item.brand,
-          amount: item.amount,
-          code: item.code,
-          pin: item.pin,
-        });
+      const res = await redeemAndDeleteCloudECode({
+        code: cleanCode,
+        brand: sellBrand,
+        usdAmount: usdVal,
+        pin: sellPin.trim() || undefined,
       });
 
-      // 2. Also cross-check ios_mails for delivered e-codes
-      try {
-        const iosMails = JSON.parse(localStorage.getItem('ios_mails') || '[]');
-        if (Array.isArray(iosMails)) {
-          iosMails.forEach((m: any) => {
-            const bodyText = (m.body || '') + '\n' + (m.preview || '');
-            const brandMatch = bodyText.match(/Brand:\s*([^\n\r]+)/i);
-            const amountMatch = bodyText.match(/(?:Face Value|\$):\s*\$?(\d+(?:\.\d+)?)/i);
-            const codeMatch = bodyText.match(/(?:E-Code|Code):\s*([A-Z0-9-]+)/i);
-
-            if (brandMatch && amountMatch && codeMatch) {
-              const brand = brandMatch[1].trim();
-              const amount = parseFloat(amountMatch[1]);
-              const code = codeMatch[1].trim().toUpperCase();
-              if (!knownECodes.some((ec) => cleanCodeCompare(ec.code) === cleanCodeCompare(code))) {
-                knownECodes.push({ brand, amount, code });
-              }
-            }
-          });
-        }
-      } catch {}
-
-      const matchedRecord = knownECodes.find(
-        (item) => cleanCodeCompare(item.code) === targetClean
-      );
-
-      let isValid = false;
-      let failureReason = '';
-
-      if (!matchedRecord) {
-        isValid = false;
-        failureReason = 'Invalid E-Code: Unrecognized or non-existent e-code.';
-      } else {
-        const recordBrandNorm = normalizeBrandForMatch(matchedRecord.brand);
-        const sellBrandNorm = normalizeBrandForMatch(sellBrand);
-        const brandMatches =
-          recordBrandNorm === sellBrandNorm ||
-          recordBrandNorm.includes(sellBrandNorm) ||
-          sellBrandNorm.includes(recordBrandNorm);
-        const amountMatches = Math.abs(matchedRecord.amount - usdVal) < 0.01;
-
-        if (!brandMatches) {
-          isValid = false;
-          failureReason = `Brand Mismatch: This e-code belongs to ${matchedRecord.brand}, not ${sellBrand}.`;
-        } else if (!amountMatches) {
-          isValid = false;
-          failureReason = `Amount Mismatch: This e-code face value is $${matchedRecord.amount} USD, not $${usdVal} USD.`;
-        } else {
-          isValid = true;
-        }
-      }
-
-      if (isValid) {
-        let currentUsed: string[] = [];
-        try {
-          const parsed = JSON.parse(localStorage.getItem('cardcosmic_used_ecodes') || '[]');
-          if (Array.isArray(parsed)) currentUsed = parsed;
-        } catch {}
-        if (!currentUsed.some((c) => cleanCodeCompare(c) === targetClean)) {
-          currentUsed.push(cleanCode);
-          localStorage.setItem('cardcosmic_used_ecodes', JSON.stringify(currentUsed));
-          setUsedCodes(currentUsed);
-        }
-
+      if (res.ok) {
         setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: 'Completed' } : o)));
         setPendingTotal((prev) => Math.max(0, prev - nairaVal));
         setNairaBalance((prev) => prev + nairaVal);
@@ -544,28 +475,40 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
 
         onTriggerNotification(
           'Card Cosmic Sale Verified',
-          `Sold $${usdVal} ${sellBrand} card for ₦${nairaVal.toLocaleString()}! Credited to Available Balance.`
+          `Sold $${usdVal} ${sellBrand} card for ₦${nairaVal.toLocaleString()}! Code redeemed & deleted from cloud.`
         );
-        addLog(`Card Cosmic: Verified $${usdVal} ${sellBrand} card. Credited ₦${nairaVal.toLocaleString()}.`);
+        addLog(
+          `Card Cosmic: Verified & deleted cloud e-code ${cleanCode} ($${usdVal} ${sellBrand}). Credited ₦${nairaVal.toLocaleString()}.`
+        );
       } else {
+        const failureReason = res.reason || 'Invalid or already redeemed e-code.';
         setOrders((prev) =>
           prev.map((o) => (o.id === orderId ? { ...o, status: 'Invalid', reason: failureReason } : o))
         );
         setPendingTotal((prev) => Math.max(0, prev - nairaVal));
 
         onTriggerNotification('Verification Failed', failureReason);
-        addLog(`Card Cosmic: Verification failed for order ${orderId}. ${failureReason}`);
+        addLog(`Card Cosmic: Verification failed for ${cleanCode}. ${failureReason}`);
       }
 
       setSellUsd('');
       setSellECode('');
       setSellPin('');
       setScreen('dashboard');
-    }, 5000);
+    } catch (err: any) {
+      const failureReason = err?.message || 'Cloud verification failed. Please try again.';
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: 'Invalid', reason: failureReason } : o))
+      );
+      setPendingTotal((prev) => Math.max(0, prev - nairaVal));
+      setSellError(failureReason);
+    } finally {
+      setIsProcessingSale(false);
+    }
   };
 
-  // ================= WITHDRAW TO MONIPAY =================
-  const [withdrawAccount, setWithdrawAccount] = useState<string>('0123456789');
+  // ================= WITHDRAW TO MONIPAY (EXACT ACTIVE ACCOUNT NUMBER ONLY) =================
+  const [withdrawAccount, setWithdrawAccount] = useState<string>('');
   const [withdrawAmount, setWithdrawAmount] = useState<string>('');
   const [withdrawError, setWithdrawError] = useState<string>('');
   const [isProcessingWithdrawal, setIsProcessingWithdrawal] = useState<boolean>(false);
@@ -573,6 +516,21 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
   const handleWithdrawSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setWithdrawError('');
+
+    const enteredDigits = withdrawAccount.replace(/\D/g, '').trim();
+    const actualMonipayAcct = getActiveMoniPayAccountNumber();
+
+    if (!enteredDigits) {
+      setWithdrawError('Please enter your active MoniPay account number.');
+      return;
+    }
+
+    if (enteredDigits !== actualMonipayAcct) {
+      setWithdrawError(
+        'Invalid MoniPay account number. Please enter the exact account number currently shown in your MoniPay app.'
+      );
+      return;
+    }
 
     const amt = parseFloat(withdrawAmount);
     if (isNaN(amt) || amt <= 0) {
@@ -588,12 +546,21 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
 
     setTimeout(() => {
       setIsProcessingWithdrawal(false);
+
+      // Re-verify account number hasn't changed while processing
+      const liveAcct = getActiveMoniPayAccountNumber();
+      if (enteredDigits !== liveAcct) {
+        setWithdrawError(
+          'Your MoniPay account number changed. Please enter your new active MoniPay account number and try again.'
+        );
+        return;
+      }
+
       setNairaBalance((prev) => Math.max(0, prev - amt));
 
       const currentMoni = parseFloat(localStorage.getItem('monipay_balance') || '0') || 0;
       const newMoni = currentMoni + amt;
       localStorage.setItem('monipay_balance', newMoni.toString());
-      setMonipayBalance(newMoni);
 
       let moniTxs: any[] = [];
       try {
@@ -610,15 +577,15 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
       moniTxs.unshift({
         id: 'moni_cosmic_' + Date.now(),
         type: 'inbound',
-        title: 'Card Cosmic Exchange Ltd',
+        title: CARDCOSMIC_ACCOUNT_NAME,
         subtitle: 'Gift Card Sale Payout',
         amount: amt,
         timeStr,
         refId: 'CC-WITHDRAW-' + Math.floor(10000000 + Math.random() * 90000000),
-        senderName: 'Card Cosmic Exchange Ltd',
+        senderName: CARDCOSMIC_ACCOUNT_NAME,
         receiverName: 'Account Holder',
-        bankName: 'Card Cosmic Payout',
-        accountNo: withdrawAccount,
+        bankName: CARDCOSMIC_BANK_NAME,
+        accountNo: liveAcct,
         processingStatus: 'Successful',
       });
 
@@ -627,27 +594,18 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
 
       onTriggerNotification(
         'Withdrawal Successful',
-        `Withdrew ₦${amt.toLocaleString()} directly to MoniPay Account #${withdrawAccount}.`
+        `Withdrew ₦${amt.toLocaleString()} directly to your MoniPay Account #${liveAcct}.`
       );
-      addLog(`Card Cosmic: Withdrew ₦${amt.toLocaleString()} to MoniPay.`);
+      addLog(`Card Cosmic: Withdrew ₦${amt.toLocaleString()} to MoniPay #${liveAcct}.`);
 
+      setWithdrawAccount('');
       setWithdrawAmount('');
       setScreen('dashboard');
     }, 10000);
   };
 
-  const usedCleanSet = useMemo(
-    () => new Set(usedCodes.map((c) => cleanCodeCompare(c))),
-    [usedCodes]
-  );
-
-  const activeCodesCount = useMemo(
-    () => storedCodes.filter((c) => !usedCleanSet.has(cleanCodeCompare(c.code))).length,
-    [storedCodes, usedCleanSet]
-  );
-
   return (
-    <div className="flex flex-col h-full bg-slate-950 text-white font-sans select-none" id="cardcosmic_app_container">
+    <div className="flex flex-col h-full bg-slate-950 text-white font-sans select-none relative overflow-hidden" id="cardcosmic_app_container">
       {/* Top Header */}
       <div className="px-3 pb-3 pt-12 bg-purple-950/80 border-b border-purple-900/40 flex justify-between items-center shrink-0 shadow-md">
         <div className="flex items-center gap-2">
@@ -656,7 +614,9 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
           </div>
           <div>
             <h2 className="text-xs font-black uppercase tracking-tight leading-none">Card Cosmic</h2>
-            <span className="text-[8px] text-purple-300 font-mono">Buy &amp; Sell Gift Card E-Codes</span>
+            <span className="text-[8px] text-purple-300 font-mono flex items-center gap-1 mt-0.5">
+              <Cloud className="w-2.5 h-2.5 text-emerald-400" /> Cloud Gift Card Exchange
+            </span>
           </div>
         </div>
 
@@ -670,6 +630,8 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto p-3.5 pb-8 space-y-4">
+        {/* Pending Paystack Payment Banner if modal dismissed? (Modal stays active whenever session exists!) */}
+
         {/* DASHBOARD */}
         {screen === 'dashboard' && (
           <div className="space-y-4 animate-fadeIn">
@@ -689,7 +651,7 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                   className="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-[9px] font-bold flex items-center gap-1 cursor-pointer hover:bg-indigo-500/30"
                 >
                   <Ticket className="w-3 h-3 text-amber-300" />
-                  {activeCodesCount} E-Codes
+                  {cloudCodes.length} E-Codes
                 </button>
               </div>
 
@@ -710,7 +672,6 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                   onClick={() => {
                     setBuyError('');
                     setLastPurchased(null);
-                    setMonipayBalance(parseFloat(localStorage.getItem('monipay_balance') || '0') || 0);
                     setScreen('buy');
                   }}
                   className="py-2.5 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider rounded-xl transition shadow flex items-center justify-center gap-1.5 cursor-pointer"
@@ -736,7 +697,10 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                   <Ticket className="w-3.5 h-3.5 text-purple-400" /> My E-Codes
                 </button>
                 <button
-                  onClick={() => setScreen('withdraw')}
+                  onClick={() => {
+                    setWithdrawError('');
+                    setScreen('withdraw');
+                  }}
                   className="py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white text-[9.5px] font-bold uppercase tracking-wider rounded-xl transition shadow flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" /> Withdraw
@@ -803,10 +767,10 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                           <span className="text-amber-300 truncate">{order.eCode}</span>
                           <button
                             type="button"
-                            onClick={() => handleCopy(order.eCode)}
+                            onClick={() => handleCopy(order.eCode, `ord_${order.id}`)}
                             className="text-slate-400 hover:text-white ml-2 cursor-pointer shrink-0"
                           >
-                            {copiedCode === order.eCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            {copiedKey === `ord_${order.id}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                           </button>
                         </div>
                       )}
@@ -844,7 +808,7 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
             {lastPurchased && (
               <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl space-y-2">
                 <div className="flex items-center gap-1.5 text-emerald-400 text-[10px] font-black uppercase">
-                  <CheckCircle2 className="w-4 h-4" /> E-Code Delivered Instantly
+                  <CheckCircle2 className="w-4 h-4" /> Cloud E-Code Delivered
                 </div>
                 <div className="bg-slate-950/80 border border-emerald-500/20 rounded-xl p-2.5 space-y-1 text-[10px] font-mono">
                   <div className="flex justify-between">
@@ -857,27 +821,40 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                       <strong className="text-amber-300">{lastPurchased.code}</strong>
                       <button
                         type="button"
-                        onClick={() => handleCopy(lastPurchased.code)}
+                        onClick={() => handleCopy(lastPurchased.code, 'last_code')}
                         className="text-slate-300 hover:text-white cursor-pointer"
                       >
-                        {copiedCode === lastPurchased.code ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        {copiedKey === 'last_code' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                       </button>
                     </span>
                   </div>
-                  {lastPurchased.pin && (
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">PIN</span>
-                      <strong className="text-white">{lastPurchased.pin}</strong>
-                    </div>
-                  )}
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">PIN</span>
+                    <strong className="text-white">{lastPurchased.pin}</strong>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openSellWithCode(lastPurchased)}
-                  className="w-full py-2 bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black uppercase rounded-xl cursor-pointer"
-                >
-                  Sell This E-Code Now
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        `${lastPurchased.brand} $${lastPurchased.amount} USD\nE-Code: ${lastPurchased.code}\nPIN: ${lastPurchased.pin}`,
+                        'last_share'
+                      )
+                    }
+                    className="py-2 bg-slate-800 hover:bg-slate-700 text-white text-[9.5px] font-bold uppercase rounded-xl cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    {copiedKey === 'last_share' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    {copiedKey === 'last_share' ? 'Copied!' : 'Copy to Share'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openSellWithCode(lastPurchased)}
+                    className="py-2 bg-purple-600 hover:bg-purple-500 text-white text-[9.5px] font-black uppercase rounded-xl cursor-pointer"
+                  >
+                    Redeem Now
+                  </button>
+                </div>
               </div>
             )}
 
@@ -938,11 +915,11 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                         : 'bg-slate-900 border-slate-800 text-slate-400'
                     }`}
                   >
-                    <div className="flex items-center gap-1 text-[9px] font-black uppercase">
-                      <Wallet className="w-3 h-3 text-emerald-400" /> MoniPay
+                    <div className="flex items-center gap-1.5 text-[10px] font-black uppercase">
+                      <Wallet className="w-3.5 h-3.5 text-emerald-400" /> MoniPay
                     </div>
-                    <div className="text-[10px] font-mono text-emerald-300 mt-0.5">
-                      ₦{monipayBalance.toLocaleString()}
+                    <div className="text-[8.5px] text-slate-400 mt-0.5">
+                      Bank transfer via {CARDCOSMIC_BANK_NAME}
                     </div>
                   </button>
                   <button
@@ -954,10 +931,10 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                         : 'bg-slate-900 border-slate-800 text-slate-400'
                     }`}
                   >
-                    <div className="flex items-center gap-1 text-[9px] font-black uppercase">
-                      <CreditCard className="w-3 h-3 text-amber-400" /> Cosmic Bal
+                    <div className="flex items-center gap-1.5 text-[10px] font-black uppercase">
+                      <CreditCard className="w-3.5 h-3.5 text-amber-400" /> Card Cosmic
                     </div>
-                    <div className="text-[10px] font-mono text-amber-300 mt-0.5">
+                    <div className="text-[9.5px] font-mono text-amber-300 mt-0.5">
                       ₦{nairaBalance.toLocaleString()}
                     </div>
                   </button>
@@ -982,13 +959,17 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                 disabled={isProcessingBuy}
                 className="w-full py-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl transition cursor-pointer shadow-md active:scale-95"
               >
-                {isProcessingBuy ? 'Generating E-Code...' : `Buy E-Code${buyTotalNaira > 0 ? ` · ₦${buyTotalNaira.toLocaleString()}` : ''}`}
+                {isProcessingBuy
+                  ? 'Generating Cloud E-Code...'
+                  : buyPaymentSource === 'monipay'
+                    ? `Generate ${CARDCOSMIC_BANK_NAME} Account${buyTotalNaira > 0 ? ` · ₦${buyTotalNaira.toLocaleString()}` : ''}`
+                    : `Buy E-Code${buyTotalNaira > 0 ? ` · ₦${buyTotalNaira.toLocaleString()}` : ''}`}
               </button>
             </form>
           </div>
         )}
 
-        {/* SELL GIFT CARD SCREEN */}
+        {/* SELL / REDEEM GIFT CARD SCREEN */}
         {screen === 'sell' && (
           <div className="space-y-3 animate-fadeIn">
             <div className="flex justify-between items-center">
@@ -1064,18 +1045,22 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                 </div>
               )}
 
+              <p className="text-[8.5px] text-slate-400 leading-snug">
+                Redeeming verifies the e-code live in the cloud and permanently deletes it so it cannot be reused.
+              </p>
+
               <button
                 type="submit"
                 disabled={isProcessingSale}
                 className="w-full py-3 bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-black text-xs uppercase tracking-wider rounded-xl transition cursor-pointer shadow-md active:scale-95"
               >
-                {isProcessingSale ? 'Verifying E-Code...' : 'Submit E-Code for Verification'}
+                {isProcessingSale ? 'Verifying E-Code...' : 'Verify & Redeem E-Code'}
               </button>
             </form>
           </div>
         )}
 
-        {/* MY E-CODES VAULT SCREEN */}
+        {/* MY E-CODES (LIVE CLOUD VAULT) */}
         {screen === 'codes' && (
           <div className="space-y-3 animate-fadeIn">
             <div className="flex justify-between items-center">
@@ -1083,20 +1068,31 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
                 <ArrowLeft className="w-3.5 h-3.5" /> Back
               </button>
               <h3 className="text-xs font-black uppercase tracking-wider text-amber-400">
-                My E-Codes ({storedCodes.length})
+                My E-Codes ({cloudCodes.length})
               </h3>
               <button
-                onClick={() => setScreen('buy')}
+                onClick={() => {
+                  setBuyError('');
+                  setLastPurchased(null);
+                  setScreen('buy');
+                }}
                 className="text-[9.5px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
               >
                 + Buy
               </button>
             </div>
 
-            {storedCodes.length === 0 ? (
+            {isLoadingCodes ? (
+              <div className="p-6 bg-slate-900 border border-slate-800 rounded-2xl text-center space-y-2">
+                <RefreshCw className="w-5 h-5 text-purple-400 animate-spin mx-auto" />
+                <p className="text-[10px] text-slate-400">Syncing cloud e-codes...</p>
+              </div>
+            ) : cloudCodes.length === 0 ? (
               <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl text-center space-y-2">
                 <Ticket className="w-7 h-7 text-slate-600 mx-auto" />
-                <p className="text-[10px] text-slate-400">No e-codes yet. Buy one from Card Cosmic to get started.</p>
+                <p className="text-[10px] text-slate-400">
+                  No active e-codes right now. Purchased codes are stored here and removed immediately when redeemed by anyone.
+                </p>
                 <button
                   onClick={() => setScreen('buy')}
                   className="px-4 py-2 bg-amber-500 text-slate-950 rounded-xl text-[10px] font-black uppercase cursor-pointer"
@@ -1106,53 +1102,53 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
               </div>
             ) : (
               <div className="space-y-2">
-                {storedCodes.map((item) => {
-                  const isUsed = usedCleanSet.has(cleanCodeCompare(item.code));
-                  return (
-                    <div
-                      key={item.id || item.code}
-                      className={`p-3 rounded-2xl border space-y-2 ${
-                        isUsed ? 'bg-slate-900/50 border-slate-800/70 opacity-75' : 'bg-slate-900 border-purple-500/30'
-                      }`}
-                    >
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs font-black text-white">{item.brand}</span>
-                        <span className="text-xs font-mono font-bold text-emerald-400">${item.amount} USD</span>
-                      </div>
-                      <div className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[10px] font-mono">
-                        <span className={isUsed ? 'line-through text-slate-500' : 'text-amber-300'}>{item.code}</span>
+                {cloudCodes.map((item) => (
+                  <div
+                    key={item.codeKey}
+                    className="p-3 rounded-2xl border bg-slate-900 border-purple-500/30 space-y-2"
+                  >
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-black text-white">{item.brand}</span>
+                      <span className="text-xs font-mono font-bold text-emerald-400">${item.amount} USD</span>
+                    </div>
+                    <div className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[10px] font-mono">
+                      <span className="text-amber-300">{item.code}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(item.code, `c_${item.codeKey}`)}
+                        className="text-slate-400 hover:text-white cursor-pointer ml-2"
+                      >
+                        {copiedKey === `c_${item.codeKey}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    <div className="flex justify-between items-center text-[9px] gap-2">
+                      <span className="font-mono text-slate-400">
+                        PIN: <strong className="text-slate-200">{item.pin}</strong>
+                      </span>
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleCopy(item.code)}
-                          className="text-slate-400 hover:text-white cursor-pointer ml-2"
+                          onClick={() =>
+                            handleCopy(
+                              `${item.brand} $${item.amount} USD\nE-Code: ${item.code}\nPIN: ${item.pin}`,
+                              `sh_${item.codeKey}`
+                            )
+                          }
+                          className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold uppercase text-[8px] cursor-pointer"
                         >
-                          {copiedCode === item.code ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copiedKey === `sh_${item.codeKey}` ? 'Copied' : 'Share'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openSellWithCode(item)}
+                          className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold uppercase text-[8px] cursor-pointer"
+                        >
+                          Redeem
                         </button>
                       </div>
-                      <div className="flex justify-between items-center text-[9px]">
-                        <div className="flex items-center gap-2 text-slate-400">
-                          {item.pin && <span className="font-mono">PIN: <strong className="text-slate-200">{item.pin}</strong></span>}
-                          <span
-                            className={`font-bold uppercase px-1.5 py-0.5 rounded text-[7.5px] ${
-                              isUsed ? 'bg-rose-500/20 text-rose-400' : 'bg-emerald-500/20 text-emerald-400'
-                            }`}
-                          >
-                            {isUsed ? 'Used' : 'Active'}
-                          </span>
-                        </div>
-                        {!isUsed && (
-                          <button
-                            type="button"
-                            onClick={() => openSellWithCode(item)}
-                            className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold uppercase text-[8.5px] cursor-pointer"
-                          >
-                            Sell Now
-                          </button>
-                        )}
-                      </div>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -1170,21 +1166,29 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
             </div>
 
             {withdrawError && (
-              <p className="p-2 bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[9px] rounded-xl font-bold">
-                {withdrawError}
-              </p>
+              <div className="p-2.5 bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[9.5px] rounded-xl font-bold flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{withdrawError}</span>
+              </div>
             )}
 
             <form onSubmit={handleWithdrawSubmit} className="space-y-3 text-[10px]">
               <div className="space-y-1">
-                <label className="text-slate-400 uppercase text-[8px] font-bold font-mono">MoniPay Account Number</label>
+                <label className="text-slate-400 uppercase text-[8px] font-bold font-mono">
+                  Your Active MoniPay Account Number
+                </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={10}
                   value={withdrawAccount}
-                  onChange={(e) => setWithdrawAccount(e.target.value)}
-                  placeholder="0123456789"
+                  onChange={(e) => setWithdrawAccount(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Enter your 10-digit MoniPay number"
                   className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-mono"
                 />
+                <p className="text-[8px] text-slate-400">
+                  Only the exact account number currently visible in your MoniPay app is accepted.
+                </p>
               </div>
 
               <div className="space-y-1">
@@ -1245,9 +1249,100 @@ export const CardCosmicApp: React.FC<CardCosmicAppProps> = ({
         )}
       </div>
 
+      {/* PERSISTENT ACTIVE PAYSTACK PAYMENT MODAL */}
+      {checkoutSession && (
+        <div className="absolute inset-0 z-40 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-[320px] rounded-3xl bg-slate-900 border border-purple-500/40 p-4 space-y-3 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[8px] font-black uppercase tracking-widest text-amber-400">
+                  Gift Card E-Code Checkout
+                </span>
+                <h3 className="text-xs font-black text-white mt-0.5">
+                  {checkoutSession.brand} · ${checkoutSession.usdAmount} USD
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  writeCardCosmicCheckoutSession(null);
+                  setCheckoutSession(null);
+                  setPayModalError('');
+                }}
+                className="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer"
+                title="Cancel Order"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-[10.5px]">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-400">Bank</span>
+                <strong className="text-white">{CARDCOSMIC_BANK_NAME}</strong>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-400">Account Name</span>
+                <strong className="text-white">{CARDCOSMIC_ACCOUNT_NAME}</strong>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-400">Account Number</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(checkoutSession.accountNumber, 'pay_acct')}
+                  className="font-mono font-extrabold text-sm text-amber-400 flex items-center gap-1 cursor-pointer"
+                >
+                  {checkoutSession.accountNumber}
+                  {copiedKey === 'pay_acct' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+              <div className="flex justify-between items-center pt-1.5 border-t border-slate-800">
+                <span className="text-slate-400">Exact Amount</span>
+                <strong className="text-emerald-400 text-sm font-mono">
+                  ₦{checkoutSession.totalNgn.toLocaleString()}
+                </strong>
+              </div>
+            </div>
+
+            <p className="text-[9.5px] text-slate-400 leading-relaxed">
+              Transfer the exact amount from MoniPay to the {CARDCOSMIC_BANK_NAME} account above. This payment modal stays active until your transfer is confirmed.
+            </p>
+
+            {payModalError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[9.5px] text-rose-300 leading-snug">
+                {payModalError}
+              </div>
+            )}
+
+            {setActiveApp && (
+              <button
+                type="button"
+                onClick={() => setActiveApp('monipay')}
+                className="w-full py-2.5 rounded-xl text-[10.5px] font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white cursor-pointer"
+              >
+                Open MoniPay to Pay
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={isConfirmingPay}
+              onClick={() => void handleConfirmPaystackTransfer(checkoutSession, false)}
+              className="w-full py-2.5 rounded-xl text-[10.5px] font-black uppercase tracking-wide bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 cursor-pointer"
+            >
+              {isConfirmingPay ? 'Verifying & Issuing E-Code...' : "I've Paid — Confirm Transfer"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* OVERLAY FOR 10-SECOND WITHDRAWAL */}
       {isProcessingWithdrawal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+        <div className="absolute inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-purple-500/30 rounded-3xl p-6 max-w-[280px] w-full text-center space-y-4">
             <div className="w-16 h-16 rounded-full border-4 border-emerald-500/20 border-t-emerald-500 animate-spin mx-auto" />
             <div>

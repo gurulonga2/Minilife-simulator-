@@ -170,6 +170,25 @@
         "updatedAt": { "type": "number" }
       },
       "required": ["passwordHash", "passwordSalt"]
+    },
+    "cardcosmic_ecodes": {
+      "title": "Card Cosmic Cloud Gift Card E-Codes",
+      "description": "Cloud-synced active gift card e-codes created when purchased in Card Cosmic and atomically deleted upon redemption by any user",
+      "type": "object",
+      "properties": {
+        "codeKey": { "type": "string" },
+        "code": { "type": "string" },
+        "pin": { "type": "string" },
+        "brand": { "type": "string" },
+        "amount": { "type": "number" },
+        "buyRate": { "type": "number" },
+        "totalPaidNgn": { "type": "number" },
+        "ownerUid": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "deliveredAt": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["codeKey", "code", "brand", "amount", "ownerUid", "createdAt"]
     }
   },
   "firestore": {
@@ -208,6 +227,10 @@
     "/life_profiles/{emailId}": {
       "schema": "life_profiles",
       "description": "Life simulator accounts keyed by normalized Gmail or iCloud email"
+    },
+    "/cardcosmic_ecodes/{codeKey}": {
+      "schema": "cardcosmic_ecodes",
+      "description": "Cloud gift card e-codes shared across users and deleted upon redemption"
     }
   }
 }

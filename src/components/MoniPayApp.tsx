@@ -53,6 +53,12 @@ import {
   HAVENSTONE_ACCOUNT_NAME,
   isHavenstoneActiveAccountNumber,
 } from '../lib/havenstone';
+import {
+  CARDCOSMIC_ACCOUNT_NAME,
+  CARDCOSMIC_BANK_NAME,
+  isCardCosmicActiveAccountNumber,
+  markCardCosmicCheckoutPaid,
+} from '../lib/cardCosmicCloud';
 import { BuyBtcModal } from './BuyBtcModal';
 import { creditBtcgoFromPurchase } from '../lib/buyBtc';
 
@@ -711,6 +717,20 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
           }, 280);
           return () => clearTimeout(timer);
         }
+        const ccSession = isCardCosmicActiveAccountNumber(cleaned);
+        if (ccSession) {
+          setIsResolvingAccount(true);
+          const timer = setTimeout(() => {
+            setResolvedName(CARDCOSMIC_ACCOUNT_NAME);
+            setCustomRecipientName(CARDCOSMIC_ACCOUNT_NAME);
+            setResolvedBankLabel(CARDCOSMIC_BANK_NAME);
+            setTransferBank('Other');
+            setCustomTransferBank(CARDCOSMIC_BANK_NAME);
+            setIsRecipientLocked(true);
+            setIsResolvingAccount(false);
+          }, 280);
+          return () => clearTimeout(timer);
+        }
       } catch {
         // ignore parse errors
       }
@@ -982,6 +1002,12 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
       if (vnumDone.ok && vnumDone.newNumber && vnumDone.session) {
         setSecondaryDevicePhone(vnumDone.newNumber, vnumDone.session.countryName);
         addLog(`Vnumbers: Purchased ${vnumDone.session.countryName} number ${vnumDone.newNumber}`);
+      }
+
+      // Mark pending Card Cosmic Paystack checkout paid if matched
+      if (markCardCosmicCheckoutPaid(transferTargetAcct, amt, txDetails.id)) {
+        onTriggerNotification('Card Cosmic Payment Detected', `Return to Card Cosmic to claim your e-code.`);
+        addLog(`Card Cosmic: Payment of ₦${amt.toLocaleString()} confirmed to ${CARDCOSMIC_ACCOUNT_NAME} (${CARDCOSMIC_BANK_NAME}).`);
       }
 
       // Dispatch mail notification for Transfer

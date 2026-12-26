@@ -63,7 +63,7 @@ import { PolynationalApp } from './PolynationalApp';
 import { VPNApp } from './VPNApp';
 import { SafariApp } from './SafariApp';
 import { FerizonApp } from './FerizonApp';
-import { CardCosmicApp, readStoredECodes, writeStoredECodes } from './CardCosmicApp';
+import { CardCosmicApp } from './CardCosmicApp';
 import { LifestyleApp } from './LifestyleApp';
 import { IMessageApp } from './IMessageApp';
 import { BTCgoApp } from './BTCgoApp';
@@ -623,15 +623,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [newTrackName, setNewTrackName] = useState('');
   const [newTrackArtist, setNewTrackArtist] = useState('');
   const [newTrackDurationVal, setNewTrackDurationVal] = useState('3:45');
-
-  // SETTINGS GIFT CARD CHECKER STATE
-  const [gcBrand, setGcBrand] = useState('Amazon');
-  const [gcCustomBrand, setGcCustomBrand] = useState('');
-  const [gcECode, setGcECode] = useState('');
-  const [gcAmount, setGcAmount] = useState('');
-  const [gcPin, setGcPin] = useState('');
-  const [gcVaultNotice, setGcVaultNotice] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
-  const [gcVaultRefresh, setGcVaultRefresh] = useState(0);
 
   // SETTINGS FACE ID, PASSCODE & BATTERY STATE
   type PasscodeFormat = '4-digit' | '6-digit' | 'custom-numeric' | 'custom-alphanumeric';
@@ -4672,57 +4663,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
   // 13. SETTINGS APP
   const renderSettingsApp = () => {
-    const handleSaveGiftCard = (e: React.FormEvent) => {
-      e.preventDefault();
-      setGcVaultNotice(null);
-
-      const finalBrand = gcBrand === 'Other' ? (gcCustomBrand.trim() || 'Generic Gift Card') : gcBrand;
-      const cleanCode = gcECode.trim().toUpperCase();
-      const faceValue = parseFloat(gcAmount);
-
-      if (!cleanCode) {
-        setGcVaultNotice({ type: 'error', msg: 'Please enter a valid E-Code.' });
-        return;
-      }
-      if (isNaN(faceValue) || faceValue <= 0) {
-        setGcVaultNotice({ type: 'error', msg: 'Please enter a valid Face Value ($ USD).' });
-        return;
-      }
-
-      const existingList = readStoredECodes();
-      const userEmail = 'external_import@giftcard.com';
-
-      const newECode = {
-        id: 'ext_gc_' + Date.now(),
-        brand: finalBrand,
-        amount: faceValue,
-        code: cleanCode,
-        pin: gcPin.trim() || '1234',
-        deliveredAt: systemTime.toLocaleDateString() + ' ' + systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        accountEmail: userEmail,
-        isExternal: true
-      };
-
-      // Prepend new item
-      const updated = [newECode, ...existingList];
-      writeStoredECodes(updated);
-
-      // Reset form fields
-      setGcECode('');
-      setGcAmount('');
-      setGcPin('');
-      setGcCustomBrand('');
-
-      setGcVaultNotice({
-        type: 'success',
-        msg: `Gift Card saved! $${faceValue} ${finalBrand} (${cleanCode}) added to local storage. Ready to verify and sell on CardCosmic.`
-      });
-
-      onTriggerNotification("Gift Card Checker", `Saved $${faceValue} ${finalBrand} e-code into local storage vault.`);
-      addLog(`Settings: Saved external ${finalBrand} e-code ($${faceValue}) to local storage vault.`);
-      setGcVaultRefresh(prev => prev + 1);
-    };
-
     const persistSecuritySettings = (
       nextFaceId: boolean,
       nextEnabled: boolean,
@@ -5867,20 +5807,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             systemTime={systemTime}
             setSystemTime={setSystemTime}
             onChangeTime={onChangeTime}
-            gcBrand={gcBrand}
-            setGcBrand={setGcBrand}
-            gcAmount={gcAmount}
-            setGcAmount={setGcAmount}
-            gcCustomBrand={gcCustomBrand}
-            setGcCustomBrand={setGcCustomBrand}
-            gcECode={gcECode}
-            setGcECode={setGcECode}
-            gcPin={gcPin}
-            setGcPin={setGcPin}
-            gcVaultNotice={gcVaultNotice}
-            gcVaultRefresh={gcVaultRefresh}
-            setGcVaultRefresh={setGcVaultRefresh}
-            handleSaveGiftCard={handleSaveGiftCard}
             onOpenICloud={() => setIsICloudSettingsOpen(true)}
             onOpenFaceIdPasscode={() => {
               setDraftPasscodeType(passcodeType);
@@ -6546,199 +6472,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 </button>
               </>
             )}
-          </div>
-
-          {/* GIFT CARD CHECKER & VAULT SECTION */}
-          <div className="space-y-1.5" id="settings_giftcard_checker_block">
-            <p className="text-[8px] font-bold text-zinc-400 uppercase tracking-widest ml-1">
-              External Gift Card Checker & Vault
-            </p>
-            <div className="bg-white rounded-2xl border border-zinc-200/50 p-3.5 space-y-3 shadow-xs">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold text-xs">
-                  💳
-                </div>
-                <div>
-                  <h4 className="text-xs font-black text-zinc-800 leading-none">Gift Card Checker & Manager</h4>
-                  <p className="text-[8px] text-zinc-400 mt-0.5">Add, verify, and store external e-codes for CardCosmic</p>
-                </div>
-              </div>
-
-              <div className="bg-amber-50/80 border border-amber-200/70 p-2.5 rounded-xl text-[8.5px] text-amber-900 leading-relaxed text-left">
-                <strong>What it's used for:</strong> You can add external gift card e-codes here. Once saved, e-codes are stored in your local vault so they can be verified and sold on <strong>Card Cosmic</strong> for instant Naira payouts. When sold or redeemed on Card Cosmic, the status will automatically update to <em>USED</em>.
-              </div>
-
-              {gcVaultNotice && (
-                <div className={`p-2 rounded-xl text-[9px] font-bold ${
-                  gcVaultNotice.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
-                }`}>
-                  {gcVaultNotice.msg}
-                </div>
-              )}
-
-              <form onSubmit={handleSaveGiftCard} className="space-y-2.5 text-left pt-1">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[7.5px] font-extrabold text-zinc-400 uppercase tracking-widest block mb-0.5">Brand</label>
-                    <select
-                      value={gcBrand}
-                      onChange={(e) => setGcBrand(e.target.value)}
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-2 text-xs font-bold text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400"
-                    >
-                      <option value="Amazon">Amazon</option>
-                      <option value="Apple">Apple</option>
-                      <option value="Google Play">Google Play</option>
-                      <option value="Steam">Steam</option>
-                      <option value="Xbox">Xbox</option>
-                      <option value="PlayStation">PlayStation</option>
-                      <option value="Roblox">Roblox</option>
-                      <option value="Target">Target</option>
-                      <option value="Walmart">Walmart</option>
-                      <option value="Sephora">Sephora</option>
-                      <option value="Nike">Nike</option>
-                      <option value="eBay">eBay</option>
-                      <option value="Nordstrom">Nordstrom</option>
-                      <option value="Starbucks">Starbucks</option>
-                      <option value="Other">Other (Custom Brand)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[7.5px] font-extrabold text-zinc-400 uppercase tracking-widest block mb-0.5">Face Value ($ USD)</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={gcAmount}
-                      onChange={(e) => setGcAmount(e.target.value)}
-                      placeholder="e.g. 100"
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-2 text-xs font-bold text-zinc-800 font-mono focus:outline-none focus:ring-1 focus:ring-zinc-400"
-                    />
-                  </div>
-                </div>
-
-                {gcBrand === 'Other' && (
-                  <div>
-                    <label className="text-[7.5px] font-extrabold text-zinc-400 uppercase tracking-widest block mb-0.5">Custom Brand Name</label>
-                    <input
-                      type="text"
-                      value={gcCustomBrand}
-                      onChange={(e) => setGcCustomBrand(e.target.value)}
-                      placeholder="e.g. Sephora Beauty"
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-2 text-xs font-bold text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400"
-                    />
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[7.5px] font-extrabold text-zinc-400 uppercase tracking-widest block mb-0.5">E-Code / Serial Number</label>
-                    <input
-                      type="text"
-                      value={gcECode}
-                      onChange={(e) => setGcECode(e.target.value)}
-                      placeholder="e.g. AMZ-8891-2091"
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-2 text-xs font-bold text-zinc-800 font-mono uppercase focus:outline-none focus:ring-1 focus:ring-zinc-400"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[7.5px] font-extrabold text-zinc-400 uppercase tracking-widest block mb-0.5">Security PIN (Optional)</label>
-                    <input
-                      type="text"
-                      value={gcPin}
-                      onChange={(e) => setGcPin(e.target.value)}
-                      placeholder="e.g. 1234"
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-2 text-xs font-bold text-zinc-800 font-mono focus:outline-none focus:ring-1 focus:ring-zinc-400"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-black text-xs uppercase tracking-wider rounded-xl transition cursor-pointer shadow-sm active:scale-95 flex items-center justify-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Save E-Code to Local Storage
-                </button>
-              </form>
-
-              {/* Vault Display List */}
-              {(() => {
-                const delivered = readStoredECodes();
-                const usedStr = localStorage.getItem('cardcosmic_used_ecodes') || '[]';
-                let usedCodes: string[] = [];
-                try { usedCodes = JSON.parse(usedStr); } catch (e) {}
-
-                const cleanCompare = (s: string) => String(s || '').replace(/[\s-]/g, '').toUpperCase();
-                const usedCleanList = usedCodes.map(c => cleanCompare(c));
-
-                return (
-                  <div key={gcVaultRefresh} className="pt-3 border-t border-zinc-100 space-y-2 text-left">
-                    <div className="flex justify-between items-center">
-                      <span className="text-[8px] font-extrabold text-zinc-400 uppercase tracking-widest">
-                        Saved E-Codes Vault ({delivered.length})
-                      </span>
-                      <span className="text-[8px] font-bold text-indigo-600 font-mono">CardCosmic Sync Live</span>
-                    </div>
-
-                    {delivered.length === 0 ? (
-                      <p className="text-[9px] text-zinc-400 italic text-center py-2 bg-zinc-50 rounded-xl border border-zinc-100">
-                        No gift cards stored in local storage vault yet.
-                      </p>
-                    ) : (
-                      <div className="space-y-2 max-h-[220px] overflow-y-auto pr-0.5">
-                        {delivered.map((item: any) => {
-                          const itemCodeClean = cleanCompare(item.code);
-                          const isRedeemed = usedCleanList.includes(itemCodeClean);
-
-                          return (
-                            <div key={item.id || item.code} className={`p-2.5 rounded-xl border space-y-1.5 text-[9px] ${
-                              isRedeemed ? 'bg-zinc-100 border-zinc-200 text-zinc-500' : 'bg-zinc-50 border-zinc-200 text-zinc-800'
-                            }`}>
-                              <div className="flex justify-between items-center font-bold">
-                                <span className="text-xs text-zinc-900 flex items-center gap-1">
-                                  {item.brand} Gift Card
-                                  {item.isExternal && <span className="text-[7.5px] px-1 py-0.2 bg-purple-100 text-purple-700 rounded font-mono font-normal">External</span>}
-                                </span>
-                                <strong className="text-emerald-600 font-mono text-xs">${item.amount} USD</strong>
-                              </div>
-
-                              <div className="flex justify-between items-center font-mono">
-                                <span>Code: <strong className={isRedeemed ? 'line-through text-zinc-400' : 'text-amber-600'}>{item.code}</strong></span>
-                                {item.pin && <span>PIN: <strong>{item.pin}</strong></span>}
-                              </div>
-
-                              <div className="flex justify-between items-center pt-1 border-t border-zinc-200/60 text-[8px]">
-                                {isRedeemed ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-extrabold uppercase tracking-tight">
-                                    🔴 USED (Sold on CardCosmic)
-                                  </span>
-                                ) : (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold uppercase tracking-tight">
-                                    🟢 VALID / READY TO SELL
-                                  </span>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const updated = delivered.filter((it: any) => (it.id || it.code) !== (item.id || item.code));
-                                    writeStoredECodes(updated);
-                                    setGcVaultRefresh(prev => prev + 1);
-                                  }}
-                                  className="text-rose-600 hover:text-rose-800 font-bold uppercase cursor-pointer"
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-            </div>
           </div>
 
           {/* Quick Custom Simulator Customization Options */}
@@ -11594,6 +11327,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           systemTime={systemTime}
           onTriggerNotification={onTriggerNotification}
           addLog={addLog}
+          setActiveApp={setActiveApp}
         />
       );
     case 'monipay':
