@@ -51,6 +51,8 @@ export const META_SUITE_CHECKOUT_KEY = 'meta_suite_checkout_v1';
 export const META_SUITE_CONSUMED_TX_KEY = 'meta_suite_consumed_txs_v1';
 export const META_SUITE_ADS_KEY = 'meta_suite_ads_v1';
 export const META_SUITE_INBOX_KEY = 'meta_suite_inbox_v1';
+export const ELON_WHATSAPP_THREADS_KEY = 'elon_whatsapp_threads_v1';
+export const ELON_WA_STATE_EVENT = 'elon_whatsapp_state_changed';
 
 export const MIN_META_DAILY_BUDGET_NGN = 1800;
 export const META_VAT_RATE = 0.075;
@@ -189,6 +191,31 @@ export interface MetaInboxThread {
   whatsappDisplayPhone?: string;
   whatsappStartedAt?: number;
   whatsappStartMessageIndex?: number;
+}
+
+export interface ElonWhatsappThread {
+  id: string;
+  sourceMetaThreadId: string;
+  accountId: string;
+  leadName: string;
+  leadCountry: string;
+  avatarBg: string;
+  deviceId: string;
+  whatsappNumber: string;
+  whatsappDisplayPhone: string;
+  unreadCount: number;
+  updatedAt: number;
+  createdAt: number;
+  /** Completely fresh WhatsApp message store — never clones Messenger history */
+  messages: MetaInboxMessage[];
+  /** Independent copy of ElonBotState after handoff */
+  elonBot: ElonBotState;
+  replyAt?: number;
+  simReplyAt?: number;
+  burstActive?: boolean;
+  pendingReplyText?: string;
+  pendingBankPayout?: { amount: number; terminalUsed: string; matched: boolean };
+  pendingBtcPayout?: { amountUsd: number; addressUsed: string; matched: boolean };
 }
 
 // =========================================================================
@@ -836,14 +863,35 @@ export function readMetaInboxForAccount(accountId: string): MetaInboxThread[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+export function readAllElonWhatsappThreads(): ElonWhatsappThread[] {
+  try {
+    const raw = localStorage.getItem(ELON_WHATSAPP_THREADS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ElonWhatsappThread[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeAllElonWhatsappThreads(threads: ElonWhatsappThread[]): void {
+  const sliced = threads.slice(0, 120);
+  try {
+    localStorage.setItem(ELON_WHATSAPP_THREADS_KEY, JSON.stringify(sliced));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new Event(ELON_WA_STATE_EVENT));
+}
+
 export function readElonWhatsappThreadsForDevice(
   activeDeviceId: string,
   activeWaPhoneDigits?: string | null
-): MetaInboxThread[] {
+): ElonWhatsappThread[] {
   const normActivePhone = activeWaPhoneDigits ? normalizePhoneNumber(activeWaPhoneDigits) : '';
-  return readAllMetaInboxThreads()
+  return readAllElonWhatsappThreads()
     .filter((t) => {
-      if (t.channel !== 'whatsapp' || !t.elonBot) return false;
+      if (!t || !t.elonBot) return false;
       if (t.deviceId && activeDeviceId && t.deviceId === activeDeviceId) return true;
       if (normActivePhone && t.whatsappNumber) {
         return normalizePhoneNumber(t.whatsappNumber) === normActivePhone;
@@ -853,8 +901,134 @@ export function readElonWhatsappThreadsForDevice(
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+export function markElonWhatsappThreadRead(threadId: string): void {
+  const all = readAllElonWhatsappThreads();
+  const target = all.find((t) => t.id === threadId);
+  if (!target || (target.unreadCount || 0) === 0) return;
+  writeAllElonWhatsappThreads(
+    all.map((t) => (t.id === threadId ? { ...t, unreadCount: 0 } : t))
+  );
+}
+
+export function addElonWhatsappMessage(
+  threadId: string,
+  sender: 'lead' | 'page',
+  text: string,
+  toolAttachment?: ToolsChatAttachment
+): MetaInboxMessage | null {
+  const clean = text.trim();
+  if (!clean && !toolAttachment) return null;
+  const nowSim = getSimulatedTime();
+  const nowReal = Date.now();
+  const msg: MetaInboxMessage = {
+    id: `wamsg_${nowReal}_${Math.random().toString(36).slice(2, 6)}`,
+    sender,
+    text: clean,
+    ...(toolAttachment ? { toolAttachment } : {}),
+    timestamp: nowSim,
+  };
+
+  let changed = false;
+  const next = readAllElonWhatsappThreads().map((t) => {
+    if (t.id !== threadId) return t;
+    changed = true;
+    let updated: ElonWhatsappThread = {
+      ...t,
+      updatedAt: nowSim,
+      unreadCount: sender === 'lead' ? (t.unreadCount || 0) + 1 : 0,
+      messages: [...t.messages, msg],
+    };
+
+    if (sender === 'page' && t.elonBot && t.elonBot.stage !== 'left') {
+      const isDoubleText = Boolean(t.replyAt && nowReal < t.replyAt);
+      const res = processElonClientTurn({
+        state: t.elonBot,
+        text: clean,
+        toolAttachment,
+        nowRealMs: nowReal,
+        nowSimMs: nowSim,
+        isDoubleTextWhileAway: isDoubleText,
+      });
+      updated = {
+        ...updated,
+        elonBot: res.nextState,
+        burstActive: res.isBurstReply,
+        ...(res.replyText
+          ? {
+              replyAt: nowReal + res.delayRealMs,
+              simReplyAt: nowSim + res.delaySimMs,
+              pendingReplyText: res.replyText,
+              pendingBankPayout: res.bankPayout,
+              pendingBtcPayout: res.btcPayout,
+            }
+          : {
+              replyAt: undefined,
+              simReplyAt: undefined,
+              pendingReplyText: undefined,
+              pendingBankPayout: undefined,
+              pendingBtcPayout: undefined,
+            }),
+      };
+    }
+
+    return updated;
+  });
+
+  if (changed) writeAllElonWhatsappThreads(next);
+  return msg;
+}
+
+export function flushPendingElonWhatsappReplies(
+  nowReal = Date.now(),
+  nowSim = getSimulatedTime()
+): boolean {
+  const all = readAllElonWhatsappThreads();
+  let dirty = false;
+
+  const next = all.map((t) => {
+    if (!t.pendingReplyText) return t;
+    const dueReal = Boolean(t.replyAt && nowReal >= t.replyAt);
+    const dueSim = Boolean(t.simReplyAt && nowSim >= t.simReplyAt);
+    if (!dueReal && !dueSim) return t;
+
+    dirty = true;
+    const replyMsg: MetaInboxMessage = {
+      id: `wamsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'lead',
+      text: t.pendingReplyText,
+      timestamp: nowSim,
+    };
+
+    if (t.pendingBankPayout && t.pendingBankPayout.matched) {
+      creditPolynationalUsd(t.pendingBankPayout.amount, t.leadName);
+    }
+    if (t.pendingBtcPayout && t.pendingBtcPayout.matched) {
+      creditBtcgoDepositUsd(t.pendingBtcPayout.amountUsd, t.leadName);
+    }
+
+    return {
+      ...t,
+      updatedAt: nowSim,
+      unreadCount: (t.unreadCount || 0) + 1,
+      messages: [...t.messages, replyMsg],
+      replyAt: undefined,
+      simReplyAt: undefined,
+      pendingReplyText: undefined,
+      pendingBankPayout: undefined,
+      pendingBtcPayout: undefined,
+      elonBot: { ...t.elonBot, lastSeenAt: nowReal },
+    };
+  });
+
+  if (dirty) writeAllElonWhatsappThreads(next);
+  return dirty;
+}
+
 export function markMetaInboxThreadRead(threadId: string): void {
-  const next = readAllMetaInboxThreads().map((t) =>
+  const all = readAllMetaInboxThreads();
+  const target = all.find((t) => t.id === threadId);
+  if (!target || (target.unreadCount || 0) === 0) return;
+  const next = all.map((t) =>
     t.id === threadId ? { ...t, unreadCount: 0 } : t
   );
   writeAllMetaInboxThreads(next);
@@ -929,8 +1103,8 @@ export function addMetaInboxMessage(
       };
     }
 
-    // Route Purely Clients Elon/Tesla Reservation bot replies
-    if (sender === 'page' && t.elonBot && t.elonBot.stage !== 'left') {
+    // Route Purely Clients Elon/Tesla Reservation bot replies (ONLY while still on Messenger)
+    if (sender === 'page' && t.elonBot && t.elonBot.stage !== 'left' && t.channel !== 'whatsapp') {
       const isDoubleText = Boolean(t.replyAt && nowReal < t.replyAt);
       const res = processElonClientTurn({
         state: t.elonBot,
@@ -940,6 +1114,40 @@ export function addMetaInboxMessage(
         nowSimMs: nowSim,
         isDoubleTextWhileAway: isDoubleText,
       });
+
+      if (res.whatsappHandoff) {
+        // Create a COMPLETELY FRESH, decoupled WhatsApp thread on the matched device
+        // Never clones Messenger messages and never mutates the Messenger thread afterward!
+        const existingWa = readAllElonWhatsappThreads();
+        const waId = `waelon_${t.id}`;
+        if (!existingWa.some((w) => w.id === waId)) {
+          const firstName = (t.leadName || 'Hey').split(' ')[0];
+          const freshOpener: MetaInboxMessage = {
+            id: `wamsg_open_${nowReal}_${Math.random().toString(36).slice(2, 6)}`,
+            sender: 'lead',
+            text: `Hey, it’s ${firstName}! I just texted you here on WhatsApp — ready to keep going with my Tesla reservation.`,
+            timestamp: nowSim,
+          };
+          const newWaThread: ElonWhatsappThread = {
+            id: waId,
+            sourceMetaThreadId: t.id,
+            accountId: t.accountId,
+            leadName: t.leadName,
+            leadCountry: t.leadCountry,
+            avatarBg: t.avatarBg || 'linear-gradient(135deg,#2563EB,#1D4ED8)',
+            deviceId: res.whatsappHandoff.deviceId,
+            whatsappNumber: res.whatsappHandoff.phoneNumber,
+            whatsappDisplayPhone: res.whatsappHandoff.displayPhone,
+            unreadCount: 1,
+            updatedAt: nowSim,
+            createdAt: nowSim,
+            messages: [freshOpener],
+            elonBot: { ...res.nextState, paidFeeReasons: [...(res.nextState.paidFeeReasons || [])] },
+          };
+          writeAllElonWhatsappThreads([newWaThread, ...existingWa]);
+        }
+      }
+
       updated = {
         ...updated,
         elonBot: res.nextState,
@@ -951,7 +1159,6 @@ export function addMetaInboxMessage(
               whatsappNumber: res.whatsappHandoff.phoneNumber,
               whatsappDisplayPhone: res.whatsappHandoff.displayPhone,
               whatsappStartedAt: nowSim,
-              whatsappStartMessageIndex: updated.messages.length,
             }
           : {}),
         ...(res.replyText
@@ -1540,8 +1747,9 @@ export function processMetaBusinessSuiteAdsTick(nowSim = getSimulatedTime()): {
     writeAllMetaInboxThreads(allInbox);
   }
 
-  // Also resolve any delayed Tattoo client replies due now
+  // Also resolve any delayed Tattoo, Elon Messenger, and isolated Elon WhatsApp replies due now
   flushPendingTattooReplies(Date.now(), nowSim);
+  flushPendingElonWhatsappReplies(Date.now(), nowSim);
 
   return { newMessages, changed };
 }

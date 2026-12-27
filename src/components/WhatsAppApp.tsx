@@ -47,11 +47,11 @@ import {
 import { COUNTRY_PHONE_LIST, normalizePhoneDigits } from '../lib/phoneNumbers';
 import { getActiveDeviceSlotKey, getDevicePhoneNumbers } from '../lib/lifeProfile';
 import {
-  META_SUITE_STATE_EVENT,
-  MetaInboxThread,
-  addMetaInboxMessage,
-  flushPendingTattooReplies,
-  markMetaInboxThreadRead,
+  ELON_WA_STATE_EVENT,
+  ElonWhatsappThread,
+  addElonWhatsappMessage,
+  flushPendingElonWhatsappReplies,
+  markElonWhatsappThreadRead,
   readElonWhatsappThreadsForDevice,
 } from '../lib/metaBusinessSuite';
 import {
@@ -393,12 +393,13 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
   const [activePhone, setActivePhone] = useState<string | null>(() => getActiveWaPhone());
   const [draft, setDraft] = useState<WhatsappOnboardingDraft>(() => readWaOnboardingDraft());
   const [me, setMe] = useState<WhatsappUser | null>(null);
-  const [elonThreads, setElonThreads] = useState<MetaInboxThread[]>(() =>
+  const [elonThreads, setElonThreads] = useState<ElonWhatsappThread[]>(() =>
     readElonWhatsappThreadsForDevice(getActiveDeviceSlotKey(), getActiveWaPhone())
   );
   const [activeElonThreadId, setActiveElonThreadId] = useState<string | null>(null);
   const [elonComposerText, setElonComposerText] = useState('');
   const elonEndRef = useRef<HTMLDivElement | null>(null);
+  const lastElonMsgCountRef = useRef<number>(0);
   const [pendingToolDispatch, setPendingToolDispatchState] = useState<ToolsPendingDispatch | null>(() => {
     const p = readPendingToolDispatch();
     return p?.platform === 'WhatsApp' ? p : null;
@@ -925,37 +926,49 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
       const p = readPendingToolDispatch();
       setPendingToolDispatchState(p?.platform === 'WhatsApp' ? p : null);
     };
-    flushPendingTattooReplies(Date.now(), getSimulatedTime());
+    flushPendingElonWhatsappReplies(Date.now(), getSimulatedTime());
     refreshElon();
     refreshToolDispatch();
-    window.addEventListener(META_SUITE_STATE_EVENT, refreshElon);
+    window.addEventListener(ELON_WA_STATE_EVENT, refreshElon);
     window.addEventListener(TOOLS_STATE_EVENT, refreshToolDispatch);
     window.addEventListener('storage_inventory_updated', refreshElon);
     const timer = setInterval(() => {
-      flushPendingTattooReplies(Date.now(), getSimulatedTime());
-      refreshElon();
-    }, 2000);
+      if (flushPendingElonWhatsappReplies(Date.now(), getSimulatedTime())) {
+        refreshElon();
+      }
+    }, 3000);
     return () => {
-      window.removeEventListener(META_SUITE_STATE_EVENT, refreshElon);
+      window.removeEventListener(ELON_WA_STATE_EVENT, refreshElon);
       window.removeEventListener(TOOLS_STATE_EVENT, refreshToolDispatch);
       window.removeEventListener('storage_inventory_updated', refreshElon);
       clearInterval(timer);
     };
   }, [activePhone]);
 
-  useEffect(() => {
-    if (activeElonThreadId) {
-      markMetaInboxThreadRead(activeElonThreadId);
-      setTimeout(() => {
-        elonEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 60);
-    }
-  }, [activeElonThreadId, elonThreads]);
-
   const activeElonThread = useMemo(
     () => (activeElonThreadId ? elonThreads.find((t) => t.id === activeElonThreadId) || null : null),
     [activeElonThreadId, elonThreads]
   );
+
+  // Mark read ONLY when opening or when unreadCount > 0 (prevents re-render/event loops!)
+  useEffect(() => {
+    if (!activeElonThreadId) {
+      lastElonMsgCountRef.current = 0;
+      return;
+    }
+    const target = elonThreads.find((t) => t.id === activeElonThreadId);
+    if (!target) return;
+    if ((target.unreadCount || 0) > 0) {
+      markElonWhatsappThreadRead(activeElonThreadId);
+    }
+    const count = target.messages.length;
+    if (count !== lastElonMsgCountRef.current) {
+      lastElonMsgCountRef.current = count;
+      setTimeout(() => {
+        elonEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      }, 40);
+    }
+  }, [activeElonThreadId, elonThreads]);
 
   const totalUnread = useMemo(() => {
     const waUnread = activePhone
@@ -1119,22 +1132,24 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
   };
 
   // =========================================================================
-  // MIGRATED ELON WHATSAPP BOT CONVERSATION (DEVICE-SCOPED, NO FIRESTORE)
+  // FRESH, ISOLATED WHATSAPP BOT CONVERSATION (DEVICE-SCOPED, NO MESSENGER BLEED)
   // =========================================================================
   if (activePhone && activeElonThread) {
-    const handoffIdx =
-      typeof activeElonThread.whatsappStartMessageIndex === 'number'
-        ? activeElonThread.whatsappStartMessageIndex
-        : -1;
+    const nowUtc = Date.now();
+    const statusLabel =
+      activeElonThread.elonBot?.stage === 'left'
+        ? ''
+        : activeElonThread.replyAt && nowUtc < activeElonThread.replyAt && activeElonThread.replyAt - nowUtc <= 5000
+          ? 'typing...'
+          : activeElonThread.burstActive
+            ? 'online'
+            : activeElonThread.whatsappDisplayPhone || '';
+
     const sendElonText = () => {
       const txt = elonComposerText.trim();
       if (!txt) return;
       setElonComposerText('');
-      addMetaInboxMessage(activeElonThread.id, 'page', txt);
-      setElonThreads(readElonWhatsappThreadsForDevice(getActiveDeviceSlotKey(), activePhone));
-      setTimeout(() => {
-        elonEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 60);
+      addElonWhatsappMessage(activeElonThread.id, 'page', txt);
     };
 
     return (
@@ -1155,76 +1170,69 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-[15px] font-semibold text-white truncate">{activeElonThread.leadName}</p>
-            <p className="text-[11px] text-[#8696a0] truncate">
-              {activeElonThread.whatsappDisplayPhone || activeElonThread.leadCountry || 'WhatsApp'}
-            </p>
+            {statusLabel && (
+              <p className={`text-[11px] truncate ${statusLabel === 'typing...' || statusLabel === 'online' ? 'text-[#25d366]' : 'text-[#8696a0]'}`}>
+                {statusLabel}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2 bg-[#0b141a]">
-          {activeElonThread.messages.map((m, idx) => {
+          {activeElonThread.messages.map((m) => {
             const isMine = m.sender === 'page';
             const timeStr = new Date(m.timestamp).toLocaleTimeString([], {
               hour: 'numeric',
               minute: '2-digit',
             });
             return (
-              <React.Fragment key={m.id}>
-                {handoffIdx >= 0 && idx === handoffIdx && (
-                  <div className="flex justify-center my-2">
-                    <span className="px-3 py-1 rounded-full bg-[#182229] text-[10.5px] text-[#8696a0] border border-white/5">
-                      Continued from Messenger • {activeElonThread.leadName}
-                    </span>
-                  </div>
-                )}
-                <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
-                  <div
-                    className={`max-w-[82%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug shadow-sm ${
-                      isMine
-                        ? 'bg-[#005c4b] text-[#e9edef] rounded-tr-sm'
-                        : 'bg-[#202c33] text-[#e9edef] rounded-tl-sm'
-                    }`}
-                  >
-                    {m.toolAttachment?.kind === 'audio' ? (
-                      <ToolsWhatsAppAudioBubble
-                        durationSec={m.toolAttachment.durationSec}
-                        avatarUrl={me?.avatarDataUrl}
-                        darkText={false}
-                        timeLabel={timeStr}
-                        statusSlot={
-                          isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
-                        }
-                      />
-                    ) : m.toolAttachment?.kind === 'video_call' ? (
-                      <ToolsWhatsAppVideoCallBubble
-                        durationSec={m.toolAttachment.durationSec}
-                        timeLabel={timeStr}
-                        darkText={false}
-                        statusSlot={
-                          isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
-                        }
-                      />
-                    ) : m.toolAttachment?.kind === 'video_edit' ? (
-                      <ToolsVideoEditBubble
-                        pictureVaultKey={m.toolAttachment.pictureVaultKey}
-                        durationSec={m.toolAttachment.durationSec}
-                        timeLabel={timeStr}
-                        statusSlot={
-                          isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
-                        }
-                      />
-                    ) : (
-                      <>
-                        <p className="whitespace-pre-wrap break-words">{m.text}</p>
-                        <div className="flex items-center justify-end gap-1 mt-1">
-                          <span className="text-[10px] text-white/60 tabular-nums">{timeStr}</span>
-                          {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />}
-                        </div>
-                      </>
-                    )}
-                  </div>
+              <div key={m.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  className={`max-w-[82%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug shadow-sm ${
+                    isMine
+                      ? 'bg-[#005c4b] text-[#e9edef] rounded-tr-sm'
+                      : 'bg-[#202c33] text-[#e9edef] rounded-tl-sm'
+                  }`}
+                >
+                  {m.toolAttachment?.kind === 'audio' ? (
+                    <ToolsWhatsAppAudioBubble
+                      durationSec={m.toolAttachment.durationSec}
+                      avatarUrl={me?.avatarDataUrl}
+                      darkText={false}
+                      timeLabel={timeStr}
+                      statusSlot={
+                        isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
+                      }
+                    />
+                  ) : m.toolAttachment?.kind === 'video_call' ? (
+                    <ToolsWhatsAppVideoCallBubble
+                      durationSec={m.toolAttachment.durationSec}
+                      timeLabel={timeStr}
+                      darkText={false}
+                      statusSlot={
+                        isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
+                      }
+                    />
+                  ) : m.toolAttachment?.kind === 'video_edit' ? (
+                    <ToolsVideoEditBubble
+                      pictureVaultKey={m.toolAttachment.pictureVaultKey}
+                      durationSec={m.toolAttachment.durationSec}
+                      timeLabel={timeStr}
+                      statusSlot={
+                        isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
+                      }
+                    />
+                  ) : (
+                    <>
+                      <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                      <div className="flex items-center justify-end gap-1 mt-1">
+                        <span className="text-[10px] text-white/60 tabular-nums">{timeStr}</span>
+                        {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />}
+                      </div>
+                    </>
+                  )}
                 </div>
-              </React.Fragment>
+              </div>
             );
           })}
           <div ref={elonEndRef} />
@@ -4108,7 +4116,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
                     key={t.id}
                     type="button"
                     onClick={() => {
-                      markMetaInboxThreadRead(t.id);
+                      markElonWhatsappThreadRead(t.id);
                       setActiveElonThreadId(t.id);
                     }}
                     className="w-full px-2.5 py-2.5 flex items-center gap-3 hover:bg-white/5 rounded-xl text-left cursor-pointer"
@@ -4503,7 +4511,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
                     selectedToolTargetIds.forEach((tid) => {
                       if (tid.startsWith('elon:')) {
                         const rawId = tid.slice('elon:'.length);
-                        addMetaInboxMessage(rawId, 'page', '', undefined, toolAttachment);
+                        addElonWhatsappMessage(rawId, 'page', '', toolAttachment);
                         if (!firstElonId) firstElonId = rawId;
                       } else if (tid.startsWith('wa:')) {
                         const peer = tid.slice('wa:'.length);

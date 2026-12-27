@@ -1175,9 +1175,15 @@ export function findDeviceByWhatsApp(
       const devId = k.slice('device_secondary_phone_v2_'.length);
       const val = localStorage.getItem(k);
       if (!val) continue;
-      const valNorm = normalizePhoneNumber(val, cc);
+      const entryCc = getDialDigitsForCountry(byDevMap[devId]?.countryName, cc);
+      const valNorm = normalizePhoneNumber(val, entryCc);
       const valDigits = val.replace(/\D/g, '');
-      if (valNorm === target || (valDigits.length >= 7 && valDigits === target)) {
+      const valNormDefault = normalizePhoneNumber(val, cc);
+      if (
+        valNorm === target ||
+        valNormDefault === target ||
+        (valDigits.length >= 7 && valDigits === target)
+      ) {
         return {
           id: devId,
           whatsappNumber: valNorm,

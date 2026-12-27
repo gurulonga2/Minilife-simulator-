@@ -9,6 +9,7 @@ export type ElonPersonality = 'eager' | 'curious' | 'hype' | 'playful' | 'hesita
 export type ElonResponseStyle = 'instant' | 'casual' | 'busy' | 'unpredictable';
 export type ElonDurationProfile = 'dead_serious' | 'standard' | 'slow_burn';
 export type ElonPaymentMethod = 'btc' | 'bank' | 'either';
+export type ElonPayerTier = 'standard' | 'committed' | 'rare_whale';
 
 export type ElonStage =
   | 1 // Welcome
@@ -109,6 +110,12 @@ export interface ElonBotState {
   awaitingFeeMethodReply: boolean;
   switchAttemptedForFee: boolean;
   switchPolicy?: 'accept' | 'need_audio' | 'refuse';
+
+  // Hard payment lock & rarity conversion gates (strictly hidden from UI)
+  paymentLocked?: boolean;
+  paymentLockNeedsReason?: boolean;
+  payerTier?: ElonPayerTier;
+  willPayReservation?: boolean;
 }
 
 export interface ElonEngineResult {
@@ -272,6 +279,20 @@ const INSTANT_SCAM_EXIT_REPLIES: string[] = [
 const GIFT_CARD_INSTANT_EXIT: string[] = [
   'Gift cards for a Tesla reservation?! Absolutely not. 100% a scam, goodbye.',
   'Tesla doesn’t take gift cards. Blocking this page immediately.',
+];
+
+const STILL_UNCONVINCED_POOL: string[] = [
+  'That still doesn’t explain this fee at all. I’m not sending anything until you verify live on a video call and give a clear official reason.',
+  'Yeah, a vague answer like that isn’t cutting it. Payment stays locked until we get on a valid live video call.',
+  'I’m still not convinced — you haven’t verified anything yet. Stop dodging and do a proper live video call first.',
+  'No chance I’m sending money off a fuzzy explanation like that. Verify live with Elon on video call before asking again.',
+];
+
+const STALL_NO_RESERVATION_POOL: string[] = [
+  'Let me sleep on this and talk it over with my family first — I’ll reach back out when I’m ready.',
+  'Hmm, I love the build but I’m not quite ready to put down funds just yet. Give me some time to think about it.',
+  'I’m going to hold off for now — unexpected expense came up on my end. Might circle back later.',
+  'Honestly I’m just window-shopping the options right now. Appreciate the walkthrough though!',
 ];
 
 // =========================================================================
@@ -444,16 +465,30 @@ export function spawnElonBotState(params: {
   else if (r < 0.8) personality = 'playful';
   else personality = 'hesitant';
 
-  // Balance: $5,000 min up to $80,000 rare whales
-  const br = Math.random();
-  let balance: number;
+  // Hidden payer tier rarity roll (determines fee endurance & continuous borrowing)
+  const tierRoll = Math.random();
+  let payerTier: ElonPayerTier;
   let isWhale = false;
-  if (br < 0.4) balance = randInt(5000, 12000);
-  else if (br < 0.75) balance = randInt(12001, 28000);
-  else if (br < 0.95) balance = randInt(28001, 50000);
-  else {
-    balance = randInt(50001, 80000);
+  let balance: number;
+  let maxFeePayments: number;
+
+  if (tierRoll < 0.025) {
+    // Rare Whale (~2.5%): pays continuously, borrows when balance < fee until fatigue or Strike 3
+    payerTier = 'rare_whale';
     isWhale = true;
+    balance = randInt(40000, 80000);
+    maxFeePayments = randInt(8, 16);
+  } else if (tierRoll < 0.21) {
+    // Committed (~18.5%): pays 2–4 total fees before fatigue
+    payerTier = 'committed';
+    balance = randInt(12000, 35000);
+    maxFeePayments = randInt(2, 4);
+  } else {
+    // Standard (~79%): stops after 0–1 payments (or rarely 2–3)
+    payerTier = 'standard';
+    balance = randInt(5000, 18000);
+    const stdMaxRoll = Math.random();
+    maxFeePayments = stdMaxRoll < 0.45 ? 0 : stdMaxRoll < 0.85 ? 1 : randInt(2, 3);
   }
 
   // Starting trust checks
@@ -538,12 +573,15 @@ export function spawnElonBotState(params: {
     stage13AskedOnce: false,
     worriedCheckInSent: false,
     feePaymentsCount: 0,
-    maxFeePayments: isWhale ? randInt(5, 8) : randInt(3, 4),
+    maxFeePayments,
     paidFeeReasons: [],
     borrowAttempted: false,
     awaitingFeeMethodReply: false,
     switchAttemptedForFee: false,
     switchPolicy,
+    paymentLocked: false,
+    paymentLockNeedsReason: false,
+    payerTier,
   };
 }
 
@@ -558,54 +596,46 @@ export function getElonOpeningReply(state: ElonBotState): string {
 
 function computeDelay(
   state: ElonBotState,
-  urgent = false
+  _urgent = false
 ): { delayRealMs: number; delaySimMs: number; isBurstReply: boolean; nextBurstLeft: number } {
-  const highInterest =
-    urgent ||
-    state.durationProfile === 'dead_serious' ||
-    state.stage === 10 ||
-    state.stage === 11 ||
-    state.stage === 12 ||
-    state.stage === 17 ||
-    state.stage === 'fee_loop_active';
+  const isVeryInterested =
+    state.personality === 'eager' ||
+    state.personality === 'hype' ||
+    state.durationProfile === 'dead_serious';
+  const isLowUrgency =
+    state.personality === 'hesitant' ||
+    state.durationProfile === 'slow_burn' ||
+    state.willPayReservation === false;
 
-  if (state.burstLeft > 0) {
-    const sec = highInterest ? randInt(2, 6) : randInt(4, 10);
+  // Very interested (eager, hype): 1–3 minutes
+  if (isVeryInterested && !isLowUrgency) {
+    const sec = randInt(60, 180);
     return {
       delayRealMs: sec * 1000,
       delaySimMs: sec * 1000,
-      isBurstReply: true,
+      isBurstReply: state.burstLeft > 0,
       nextBurstLeft: Math.max(0, state.burstLeft - 1),
     };
   }
 
-  let style = state.responseStyle;
-  if (style === 'unpredictable') style = pick(['instant', 'casual', 'busy']);
+  // Low urgency / busy (hesitant or stalled): 1–3 days simulated (returns with apology/check-in)
+  if (isLowUrgency) {
+    const simDays = randInt(1, 3);
+    return {
+      delayRealMs: randInt(480, 900) * 1000,
+      delaySimMs: simDays * 24 * 60 * 60 * 1000,
+      isBurstReply: false,
+      nextBurstLeft: randInt(1, 2),
+    };
+  }
 
-  if (highInterest || style === 'instant') {
-    const sec = randInt(3, 12);
-    return {
-      delayRealMs: sec * 1000,
-      delaySimMs: sec * 1000,
-      isBurstReply: false,
-      nextBurstLeft: randInt(2, 4),
-    };
-  }
-  if (style === 'casual') {
-    const simMin = state.durationProfile === 'slow_burn' ? randInt(10, 45) : randInt(3, 15);
-    return {
-      delayRealMs: randInt(12, 35) * 1000,
-      delaySimMs: simMin * 60 * 1000,
-      isBurstReply: false,
-      nextBurstLeft: randInt(2, 4),
-    };
-  }
-  const simHours = state.durationProfile === 'slow_burn' ? randInt(3, 12) : randInt(1, 6);
+  // Moderate (curious, playful): 1–8 hours simulated
+  const simHours = randInt(1, 8);
   return {
-    delayRealMs: randInt(30, 80) * 1000,
+    delayRealMs: randInt(180, 420) * 1000,
     delaySimMs: simHours * 60 * 60 * 1000,
     isBurstReply: false,
-    nextBurstLeft: randInt(2, 5),
+    nextBurstLeft: randInt(1, 3),
   };
 }
 
@@ -750,6 +780,28 @@ export function processElonClientTurn(params: {
       next.videoCallSent = true;
       next.videoCallValid = true;
       next.fakeCallGiven = false;
+      if (next.paymentLocked) {
+        if (next.paymentLockNeedsReason) {
+          next.trust = clampTrust(next.trust + 12);
+          return respond(
+            'Okay, seeing Elon live on that video call definitely helped! Before I unlock payment, just give me the exact official fee name (#4–#20) so I know what I’m clearing.',
+            true
+          );
+        }
+        next.paymentLocked = false;
+        next.trust = clampTrust(next.trust + 20);
+        if (next.pendingFeeAmount) {
+          next.awaitingFeeMethodReply = true;
+          return respond(
+            `Thank you — that live video call verified everything! Should I send the $${next.pendingFeeAmount.toLocaleString()} fee to the same payment details as before, or are there new ones?`,
+            true
+          );
+        }
+        return respond(
+          'Thank you for getting on that live video call! Everything checks out now — go ahead and confirm the payment method and exact details so I can send it.',
+          true
+        );
+      }
       next.trust = clampTrust(next.trust + randInt(25, 35));
       if (next.stage === 10) {
         return respond(
@@ -1191,6 +1243,30 @@ export function processElonClientTurn(params: {
         next.stage = 'left';
         return respond(`$${quoted.toLocaleString()} is completely outside my available funds. I’ll have to pass.`, true);
       }
+
+      // Rare initial reservation conversion gate (rolled once at Stage 10-11)
+      if (typeof next.willPayReservation !== 'boolean') {
+        const tierBoost =
+          next.payerTier === 'rare_whale' ? 0.55 : next.payerTier === 'committed' ? 0.16 : 0;
+        const trustBoost = Math.max(-0.1, Math.min(0.18, (next.trust - 45) * 0.004));
+        const convChance = Math.max(0.1, Math.min(0.85, 0.22 + tierBoost + trustBoost));
+        next.willPayReservation = Math.random() < convChance;
+      }
+
+      if (!next.willPayReservation) {
+        // Most leads drop off, haggle, or stall instead of converting immediately
+        next.agreedAmount = quoted;
+        if (Math.random() < 0.45) {
+          next.stage = 'left';
+          return respond(pick(STALL_NO_RESERVATION_POOL), false);
+        }
+        const lowCounter = Math.max(250, Math.floor((quoted * 0.55) / 50) * 50);
+        return respond(
+          `Oof, $${quoted.toLocaleString()} is more than I was planning to drop right now… could we do $${lowCounter.toLocaleString()} or let me take a few days to think it over?`,
+          false
+        );
+      }
+
       next.agreedAmount = quoted;
       next.stage = 11;
       const prefLabel =
@@ -1214,6 +1290,22 @@ export function processElonClientTurn(params: {
 
   // STAGE 11: Payment Details (BTCgo vs Polynational Bank)
   if (next.stage === 11) {
+    if (next.paymentLocked) {
+      next.wrongStrikes += 1;
+      next.trust = clampTrust(next.trust - 10);
+      if (next.wrongStrikes >= 3 || next.trust <= 0) {
+        next.stage = 'left';
+        return respond(pick(STRIKE_3_EXIT_POOL), true);
+      }
+      return respond(pick(STILL_UNCONVINCED_POOL), true);
+    }
+    if (next.willPayReservation === false) {
+      if (Math.random() < 0.5) {
+        next.stage = 'left';
+        return respond(pick(STALL_NO_RESERVATION_POOL), false);
+      }
+      return respond('I’m still thinking over the reservation amount — give me a bit before sending payment details.', false);
+    }
     const amount = next.agreedAmount || 2500;
     const btcAddr = extractBtcAddress(rawText);
     const swift = extractSwiftTerminal(rawText);
@@ -1360,6 +1452,8 @@ export function processElonClientTurn(params: {
     if (tooFast && (parseElonAmountUsd(rawText) !== null || /\bfee\b/i.test(low))) {
       next.wrongStrikes += 1;
       next.trust = clampTrust(next.trust - randInt(25, 35));
+      next.paymentLocked = true;
+      next.awaitingFeeMethodReply = false;
       if (
         next.wrongStrikes >= 3 ||
         ((next.personality === 'hesitant' || next.personality === 'curious') && Math.random() < 0.7)
@@ -1367,7 +1461,27 @@ export function processElonClientTurn(params: {
         next.stage = 'left';
         return respond('Wait — you literally just said the team was working on it less than 10 minutes ago and you’re already asking for more money?! Scam vibes, I’m out.', true);
       }
-      return respond('Whoa, it’s barely been 10 minutes since you told me to wait! Why is there suddenly a new fee already?', true);
+      return respond('Whoa, it’s barely been 10 minutes since you told me to wait! Why is there suddenly a new fee already? I’m not sending anything until we get on a live video call.', true);
+    }
+
+    // HARD PAYMENT LOCK: vague text (e.g. "It's for a good course") MUST NOT unlock payment!
+    if (next.paymentLocked) {
+      const reasonNow = matchRecognizedFeeReason(rawText);
+      if (reasonNow && next.paymentLockNeedsReason) {
+        next.pendingFeeReason = reasonNow.id;
+        next.paymentLockNeedsReason = false;
+        return respond(
+          `Okay, ${reasonNow.id.replace(/_/g, ' ')} makes more sense as a reason — I still need a valid live video call before I unlock payment though.`,
+          true
+        );
+      }
+      next.wrongStrikes += 1;
+      next.trust = clampTrust(next.trust - 10);
+      if (next.wrongStrikes >= 3 || next.trust <= 0) {
+        next.stage = 'left';
+        return respond(pick(STRIKE_3_EXIT_POOL), true);
+      }
+      return respond(pick(STILL_UNCONVINCED_POOL), true);
     }
 
     // If awaiting payment details/reuse/switch for an active fee
@@ -1478,6 +1592,17 @@ export function processElonClientTurn(params: {
       // Borrowing check (remainingBalance < feeAmt)
       if (next.remainingBalance < feeAmt) {
         next.borrowAttempted = true;
+        if (next.payerTier === 'rare_whale' && next.feePaymentsCount < next.maxFeePayments) {
+          // Rare whale keeps borrowing continuously until hitting fatigue cap or Strike 3!
+          next.remainingBalance = feeAmt + randInt(500, 2500);
+          next.pendingFeeAmount = feeAmt;
+          next.awaitingFeeMethodReply = true;
+          next.switchAttemptedForFee = false;
+          return respond(
+            `I’m a little short on liquid cash right this second, so let me borrow enough to cover the $${feeAmt.toLocaleString()} fee — drop or confirm the payment details and I’ll send it once the funds hit.`,
+            false
+          );
+        }
         return respond(
           `Oof… I only have about $${next.remainingBalance.toLocaleString()} left available right now, I’d honestly have to check if I can borrow the rest. Give me a little breathing room.`,
           true
@@ -1489,11 +1614,10 @@ export function processElonClientTurn(params: {
         next.trust = clampTrust(next.trust - randInt(10, 15));
       }
 
-      next.pendingFeeAmount = feeAmt;
-      next.awaitingFeeMethodReply = true;
-      next.switchAttemptedForFee = false;
-
       if (isInitialFee) {
+        next.pendingFeeAmount = feeAmt;
+        next.awaitingFeeMethodReply = true;
+        next.switchAttemptedForFee = false;
         next.pendingFeeReason = 'delivery_processing';
         return respond(
           feeAmt > 3000
@@ -1506,14 +1630,25 @@ export function processElonClientTurn(params: {
       // Endless fee loop reason check (#4 - #20)
       const matchedReason = matchRecognizedFeeReason(rawText);
       if (matchedReason) {
+        next.pendingFeeAmount = feeAmt;
+        next.awaitingFeeMethodReply = true;
+        next.switchAttemptedForFee = false;
         next.pendingFeeReason = matchedReason.id;
         return respond(
           `${matchedReason.reply(`$${feeAmt.toLocaleString()}`)} Should I send it to the same payment details as before?`,
           true
         );
       }
+
+      // UNRECOGNIZED FEE REASON -> HARD LOCK PAYMENT!
+      // Cannot be unlocked with vague text; requires recognized fee reason + valid live Video Call!
+      next.pendingFeeAmount = feeAmt;
+      next.pendingFeeReason = null;
+      next.awaitingFeeMethodReply = false;
+      next.paymentLocked = true;
+      next.paymentLockNeedsReason = true;
       return respond(
-        `Hold on — you didn’t give a clear recognized reason for this $${feeAmt.toLocaleString()} fee. What exact fee is this for, and do I send to the same details?`,
+        `Hold on — I don’t recognize this $${feeAmt.toLocaleString()} fee at all. I’m locking payment until you give me a clear official fee reason (#4–#20) AND verify live on a video call.`,
         true
       );
     }
