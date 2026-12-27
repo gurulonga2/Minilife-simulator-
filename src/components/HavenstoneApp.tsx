@@ -198,6 +198,20 @@ export const HavenstoneApp: React.FC<HavenstoneAppProps> = ({
     };
   }, [user?.profileNumber]);
 
+  // Sync active shelter flag for the 2-day housing health lifecycle rule
+  useEffect(() => {
+    try {
+      const hasActiveHome =
+        Boolean(user?.currentHotelLodging) ||
+        (user?.sharedResidences?.length || 0) > 0 ||
+        bookings.some((b) => b.category === 'hotel' || b.category === 'apartment') ||
+        portfolio.length > 0;
+      localStorage.setItem('havenstone_has_active_home_v1', hasActiveHome ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [user?.currentHotelLodging, user?.sharedResidences, bookings, portfolio]);
+
   // Clock tick & hotel eviction lifecycle watcher
   useEffect(() => {
     const tick = () => {

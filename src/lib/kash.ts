@@ -719,24 +719,19 @@ export function subscribeToKashTransactions(
   const q = query(
     collection(db, KASH_TX_COLLECTION),
     where('ownerUsername', '==', norm),
-    orderBy('createdAt', 'desc'),
-    limit(40)
+    limit(80)
   );
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs.map((d) => d.data() as KashTransaction);
+      const list = snap.docs
+        .map((d) => d.data() as KashTransaction)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       onChange(list);
     },
     (err) => {
-      // Fallback unordered query if composite index is still building
       handleFirestoreError(err, OperationType.LIST, KASH_TX_COLLECTION);
-      const fallbackQ = query(
-        collection(db, KASH_TX_COLLECTION),
-        where('ownerUsername', '==', norm),
-        limit(40)
-      );
-      void getDocs(fallbackQ)
+      void getDocs(q)
         .then((snap) => {
           const items = snap.docs
             .map((d) => d.data() as KashTransaction)

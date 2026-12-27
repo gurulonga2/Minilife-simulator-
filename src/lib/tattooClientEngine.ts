@@ -21,6 +21,7 @@ export interface TattooBotState {
   proofShown: boolean;
   countedProofs: string[];
   askedFullPayment: boolean;
+  awaitingFullPrice?: boolean;
   paymentStage: TattooPaymentStage;
   paymentMethod: TattooPaymentMethod;
   agreedAmount: number | null;
@@ -354,13 +355,13 @@ export function spawnTattooBotState(followersCount = 0, nowSim = Date.now()): Ta
   else if (r < eagerOdds + curiousOdds + remaining * 0.67) personality = 'playful';
   else personality = 'hesitant';
 
-  // Invisible max USD budget tiers
+  // Invisible max USD budget tiers (capped at $5,000 max)
   const br = Math.random();
   let balance: number;
-  if (br < 0.45) balance = randInt(2000, 3999);
-  else if (br < 0.8) balance = randInt(4000, 6999);
-  else if (br < 0.97) balance = randInt(7000, 9999);
-  else balance = randInt(10000, 15500);
+  if (br < 0.45) balance = randInt(500, 1499);
+  else if (br < 0.8) balance = randInt(1500, 2999);
+  else if (br < 0.97) balance = randInt(3000, 4499);
+  else balance = randInt(4500, 5000);
 
   // Timing profile weighted by personality
   const sr = Math.random();
@@ -380,6 +381,7 @@ export function spawnTattooBotState(followersCount = 0, nowSim = Date.now()): Ta
     proofShown: false,
     countedProofs: [],
     askedFullPayment: false,
+    awaitingFullPrice: false,
     paymentStage: 'trust_building',
     paymentMethod: null,
     agreedAmount: null,
@@ -864,7 +866,7 @@ export function processTattooClientTurn(params: {
 
     // Proof has been shown! If trust clears threshold and we have an amount -> PAY!
     const quoted = parseQuotedAmountUsd(rawText);
-    const amount = next.agreedAmount ?? quoted ?? Math.min(250, Math.round(next.balance * 0.25));
+    const amount = next.agreedAmount ?? quoted ?? Math.min(250, Math.max(150, Math.round(next.balance * 0.25)));
     if (amount <= next.balance && next.trust >= requiredTrust) {
       next.agreedAmount = amount;
       next.paymentMethod = 'gift_card';
@@ -923,10 +925,69 @@ export function processTattooClientTurn(params: {
   }
 
   // -----------------------------------------------------------------------
-  // 7. Quoted Price / Deposit Detection
+  // 7. Quoted Price / Deposit / Full-Payment Detection
   // -----------------------------------------------------------------------
   const quotedAmount = parseQuotedAmountUsd(rawText);
   if (quotedAmount !== null) {
+    // Handle response after bot explicitly asked for the full payment price
+    if (next.awaitingFullPrice) {
+      if (quotedAmount > 3000) {
+        const timing = computeReplyDelay(next, true);
+        next.burstLeft = timing.nextBurstLeft;
+        next.awayUntil = nowReal + timing.delayRealMs;
+        return {
+          nextState: next,
+          replyText:
+            "Whoa, over $3,000? That's way more than I expected—what's the actual price or just the booking?",
+          delayRealMs: timing.delayRealMs,
+          delaySimMs: timing.delaySimMs,
+          isBurstReply: timing.isBurstReply,
+        };
+      }
+      if (quotedAmount > next.balance) {
+        if (quotedAmount <= next.balance * 1.2) {
+          const counter = Math.floor((next.balance * 0.92) / 50) * 50;
+          next.awaitingFullPrice = false;
+          next.agreedAmount = counter;
+          next.isFullPayment = true;
+          next.paymentStage = 'price_agreed';
+          const timing = computeReplyDelay(next, true);
+          next.burstLeft = timing.nextBurstLeft;
+          next.awayUntil = nowReal + timing.delayRealMs;
+          return {
+            nextState: next,
+            replyText: `$${quotedAmount.toLocaleString()} is a little tight for me right now — could we do $${counter.toLocaleString()} instead? If that works I’m ready to send it!`,
+            delayRealMs: timing.delayRealMs,
+            delaySimMs: timing.delaySimMs,
+            isBurstReply: timing.isBurstReply,
+          };
+        }
+        next.paymentStage = 'left';
+        const timing = computeReplyDelay(next, true);
+        return {
+          nextState: next,
+          replyText: `Ahh $${quotedAmount.toLocaleString()} is way outside my budget right now, I’ll have to pass. Thanks though!`,
+          delayRealMs: timing.delayRealMs,
+          delaySimMs: timing.delaySimMs,
+          isBurstReply: timing.isBurstReply,
+        };
+      }
+      next.awaitingFullPrice = false;
+      next.isFullPayment = true;
+      next.agreedAmount = quotedAmount;
+      next.paymentStage = 'awaiting_method';
+      const timing = computeReplyDelay(next, true);
+      next.burstLeft = timing.nextBurstLeft;
+      next.awayUntil = nowReal + timing.delayRealMs;
+      return {
+        nextState: next,
+        replyText: `$${quotedAmount.toLocaleString()} for the full payment sounds great! How would you like me to send the payment?`,
+        delayRealMs: timing.delayRealMs,
+        delaySimMs: timing.delaySimMs,
+        isBurstReply: timing.isBurstReply,
+      };
+    }
+
     if (next.trust < 55 && next.paymentStage === 'trust_building') {
       next.trust = clampTrust(next.trust - randInt(10, 15));
       if (next.trust <= 0) {
@@ -980,7 +1041,7 @@ export function processTattooClientTurn(params: {
     }
 
     // Within budget — check trust threshold
-    const isHighAmount = quotedAmount >= next.balance * 0.8;
+    const isHighAmount = quotedAmount >= next.balance * 0.8 || quotedAmount >= 1500;
     const minTrust = isHighAmount ? 75 : 60;
     if (next.trust < minTrust) {
       const timing = computeReplyDelay(next, true);
@@ -999,20 +1060,34 @@ export function processTattooClientTurn(params: {
       };
     }
 
-    // Voluntary rare full-payment bonus if trust >= 85
-    if (next.trust >= 85 && !next.isFullPayment && !next.askedFullPayment) {
+    // Fixed full-payment trigger when trust >= 85: explicitly offer to pay full amount and ASK for the total
+    if (next.trust >= 85 && !next.isFullPayment && !next.askedFullPayment && !next.awaitingFullPrice) {
       const fullOdds =
         next.personality === 'eager'
-          ? 0.12
+          ? 0.25
           : next.personality === 'hype'
-            ? 0.05
+            ? 0.14
             : next.personality === 'playful'
-              ? 0.03
+              ? 0.08
               : next.personality === 'curious'
-                ? 0.02
+                ? 0.05
                 : 0;
       if (Math.random() < fullOdds) {
-        next.isFullPayment = true;
+        next.awaitingFullPrice = true;
+        const timing = computeReplyDelay(next, true);
+        next.burstLeft = timing.nextBurstLeft;
+        next.awayUntil = nowReal + timing.delayRealMs;
+        return {
+          nextState: next,
+          replyText: pick([
+            "Honestly I trust you completely — I'd rather just pay the full price upfront instead of just a booking. What's the full total?",
+            "Forget doing just a deposit, I'm locked in. How much is the full payment?",
+            "Everything checks out on my end. Just give me the full price so I can pay it all at once.",
+          ]),
+          delayRealMs: timing.delayRealMs,
+          delaySimMs: timing.delaySimMs,
+          isBurstReply: timing.isBurstReply,
+        };
       }
     }
 
@@ -1023,9 +1098,7 @@ export function processTattooClientTurn(params: {
     next.awayUntil = nowReal + timing.delayRealMs;
     return {
       nextState: next,
-      replyText: next.isFullPayment
-        ? `Honestly I trust you completely — I don’t even mind covering $${quotedAmount.toLocaleString()} upfront. How would you like me to pay?`
-        : `$${quotedAmount.toLocaleString()} sounds totally fair! How would you like me to send the payment?`,
+      replyText: `$${quotedAmount.toLocaleString()} sounds totally fair! How would you like me to send the payment?`,
       delayRealMs: timing.delayRealMs,
       delaySimMs: timing.delaySimMs,
       isBurstReply: timing.isBurstReply,

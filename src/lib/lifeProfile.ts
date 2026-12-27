@@ -77,6 +77,7 @@ export interface LifeProfileData {
   // Active Havenstone hotel lodging & shared residences (added by another user)
   currentHotelLodging?: string | null;
   sharedResidences?: SharedResidenceEntry[];
+  homelessSinceMs?: number | null;
   // Compact synced state stored inside the Firebase doc under this Gmail/iCloud
   fridgeItems: FoodoraFridgeItem[];
   medicineItems: FoodoraMedicineItem[];
@@ -837,6 +838,40 @@ export function tickUserHealthLifecycle(nowSim: number): LifeProfileData | null 
       dispatchOsNotification(
         'Health Alert: Malaria',
         "You're down with Malaria! Buy Malaria drugs (₦1,500 – ₦6,500) on Foodora Health — pricier cures faster.",
+        nowSim
+      );
+    }
+  }
+
+  // 4b. Shelter check: if user doesn't stay in a house, hotel, or apartment for at least 2 days, fall sick
+  const hasShelter = Boolean(
+    (next.currentHotelLodging && next.currentHotelLodging.trim().length > 0) ||
+    (Array.isArray(next.sharedResidences) && next.sharedResidences.length > 0) ||
+    (() => {
+      try {
+        return localStorage.getItem('havenstone_has_active_home_v1') === '1';
+      } catch {
+        return false;
+      }
+    })()
+  );
+  if (hasShelter) {
+    if (next.homelessSinceMs) {
+      next.homelessSinceMs = null;
+      changed = true;
+    }
+  } else {
+    if (!next.homelessSinceMs) {
+      next.homelessSinceMs = nowSim;
+      changed = true;
+    } else if (nowSim - next.homelessSinceMs >= 2 * 24 * 3_600_000 && next.healthStatus === 'healthy') {
+      next.healthStatus = 'sick';
+      next.sickReason = 'No shelter (stayed without a house, hotel, or apartment for 2 days)';
+      changed = true;
+      shouldSyncCloud = true;
+      dispatchOsNotification(
+        'Health Alert: You Fell Sick',
+        'You stayed without a house, hotel, or apartment for 2 days and fell sick. Book shelter on Havenstone and buy Antibiotics on Foodora Health.',
         nowSim
       );
     }

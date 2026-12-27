@@ -188,18 +188,20 @@ export type ToolsPendingDispatch =
       durationSec: number;
       customVoice: string;
       whatToSay: string;
+      maxContacts?: number;
       createdAt: number;
     }
   | {
       dispatchId: string;
       usageId: string;
       kind: 'video_call';
-      platform: 'WhatsApp';
+      platform: 'WhatsApp' | 'Messenger' | 'Inbox';
       durationSec: number;
       meName: string;
       receiverName: string;
       topic: string;
       description: string;
+      maxContacts?: number;
       createdAt: number;
     }
   | {
@@ -210,6 +212,7 @@ export type ToolsPendingDispatch =
       durationSec: number;
       pictureVaultKey: string;
       description: string;
+      maxContacts?: number;
       createdAt: number;
     };
 
@@ -223,7 +226,7 @@ export type ToolsChatAttachment =
     }
   | {
       kind: 'video_call';
-      platform: 'WhatsApp';
+      platform: 'WhatsApp' | 'Messenger' | 'Inbox';
       durationSec: number;
       meName: string;
       receiverName: string;
@@ -824,9 +827,13 @@ export function checkToolsScheduledDeliveries(nowSim = getSimulatedTime()): Extr
 // USAGE CONSUMPTION & AUTO-DELETE WHEN REMAINING HITS 0
 // =========================================================================
 
-export function consumeToolUsageAfterDispatch(dispatch: ToolsPendingDispatch): void {
+export function consumeToolUsageAfterDispatch(
+  dispatch: ToolsPendingDispatch,
+  usedCount = 1
+): void {
   const current = readToolsUsage();
   const next: ToolsUsageItem[] = [];
+  const decrement = Math.max(1, Math.round(usedCount));
 
   for (const item of current) {
     if (item.id !== dispatch.usageId) {
@@ -837,7 +844,7 @@ export function consumeToolUsageAfterDispatch(dispatch: ToolsPendingDispatch): v
       next.push(item);
       continue;
     }
-    const remaining = item.remainingCount - 1;
+    const remaining = item.remainingCount - decrement;
     if (remaining > 0) {
       next.push({ ...item, remainingCount: remaining });
     } else if (item.kind === 'video_edit' && item.pictureVaultKey) {

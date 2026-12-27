@@ -27,6 +27,14 @@ import {
   spawnTattooBotState,
 } from './tattooClientEngine';
 import {
+  ElonBotState,
+  checkElonWaitingNoticeOverdue,
+  getElonOpeningReply,
+  processElonClientTurn,
+  spawnElonBotState,
+} from './elonClientEngine';
+import { creditBtcgoDepositUsd } from './buyBtc';
+import {
   CloudAdThread,
   appendCloudThreadReply,
   deleteCloudBusinessAd,
@@ -69,7 +77,7 @@ export const META_CLIENT_NICHES: Array<{
   { id: 'hookup', label: 'Hookup update', desc: 'Coming soon', ready: false },
   { id: 'amira', label: 'Amira update', desc: 'Coming soon', ready: false },
   { id: 'investment', label: 'Investment update', desc: 'Coming soon', ready: false },
-  { id: 'elon', label: 'Elon update', desc: 'Coming soon', ready: false },
+  { id: 'elon', label: 'Elon update', desc: 'Tesla reservation · full live client engine', ready: true },
   { id: 'apartment', label: 'Apartment update', desc: 'Coming soon', ready: false },
   { id: 'celeb', label: 'Celeb update', desc: 'Coming soon', ready: false },
 ];
@@ -161,12 +169,15 @@ export interface MetaInboxThread {
   clientNiche?: MetaClientNiche;
   /** Hidden Tattoo client engine state — NEVER render trust/balance/personality in UI */
   tattooBot?: TattooBotState;
+  /** Hidden Elon/Tesla reservation client engine state — NEVER render hidden stats in UI */
+  elonBot?: ElonBotState;
   replyAt?: number;
   simReplyAt?: number;
   burstActive?: boolean;
   pendingReplyText?: string;
   pendingGiftCard?: { amount: number; brand: string };
   pendingBankPayout?: { amount: number; terminalUsed: string; matched: boolean };
+  pendingBtcPayout?: { amountUsd: number; addressUsed: string; matched: boolean };
   isCloudThread?: boolean;
   cloudThreadId?: string;
   cloudAdId?: string;
@@ -878,6 +889,7 @@ export function addMetaInboxMessage(
               pendingReplyText: res.replyText,
               pendingGiftCard: res.giftCardPayout,
               pendingBankPayout: res.bankPayout,
+              pendingBtcPayout: undefined,
             }
           : {
               replyAt: undefined,
@@ -885,6 +897,42 @@ export function addMetaInboxMessage(
               pendingReplyText: undefined,
               pendingGiftCard: undefined,
               pendingBankPayout: undefined,
+              pendingBtcPayout: undefined,
+            }),
+      };
+    }
+
+    // Route Purely Clients Elon/Tesla Reservation bot replies
+    if (sender === 'page' && t.elonBot && t.elonBot.stage !== 'left') {
+      const isDoubleText = Boolean(t.replyAt && nowReal < t.replyAt);
+      const res = processElonClientTurn({
+        state: t.elonBot,
+        text: clean,
+        toolAttachment,
+        nowRealMs: nowReal,
+        nowSimMs: nowSim,
+        isDoubleTextWhileAway: isDoubleText,
+      });
+      updated = {
+        ...updated,
+        elonBot: res.nextState,
+        burstActive: res.isBurstReply,
+        ...(res.replyText
+          ? {
+              replyAt: nowReal + res.delayRealMs,
+              simReplyAt: nowSim + res.delaySimMs,
+              pendingReplyText: res.replyText,
+              pendingGiftCard: undefined,
+              pendingBankPayout: res.bankPayout,
+              pendingBtcPayout: res.btcPayout,
+            }
+          : {
+              replyAt: undefined,
+              simReplyAt: undefined,
+              pendingReplyText: undefined,
+              pendingGiftCard: undefined,
+              pendingBankPayout: undefined,
+              pendingBtcPayout: undefined,
             }),
       };
     }
@@ -931,15 +979,22 @@ export function addMetaInboxMessage(
 const giftCardFlushInFlight = new Set<string>();
 
 export function isThreadInActiveBurst(t: MetaInboxThread, nowReal = Date.now()): boolean {
-  if (!t.tattooBot) return false;
-  if (t.tattooBot.paymentStage === 'left') return false;
-  if (t.replyAt && nowReal < t.replyAt) return Boolean(t.burstActive);
-  return (t.tattooBot.burstLeft || 0) > 0 && nowReal - (t.tattooBot.lastSeenAt || 0) < 90_000;
+  if (t.tattooBot) {
+    if (t.tattooBot.paymentStage === 'left') return false;
+    if (t.replyAt && nowReal < t.replyAt) return Boolean(t.burstActive);
+    return (t.tattooBot.burstLeft || 0) > 0 && nowReal - (t.tattooBot.lastSeenAt || 0) < 90_000;
+  }
+  if (t.elonBot) {
+    if (t.elonBot.stage === 'left') return false;
+    if (t.replyAt && nowReal < t.replyAt) return Boolean(t.burstActive);
+    return (t.elonBot.burstLeft || 0) > 0 && nowReal - (t.elonBot.lastSeenAt || 0) < 90_000;
+  }
+  return false;
 }
 
 export function getThreadPresenceLabel(t: MetaInboxThread, nowReal = Date.now()): string | null {
-  if (!t.tattooBot) return null;
-  if (t.tattooBot.paymentStage === 'left') return 'Inactive';
+  if (!t.tattooBot && !t.elonBot) return null;
+  if (t.tattooBot?.paymentStage === 'left' || t.elonBot?.stage === 'left') return 'Inactive';
   if (t.replyAt && nowReal < t.replyAt) {
     const remainingMs = t.replyAt - nowReal;
     if (remainingMs <= 4500) return 'typing...';
@@ -977,6 +1032,11 @@ export function flushPendingTattooReplies(
       creditPolynationalUsd(t.pendingBankPayout.amount, t.leadName);
     }
 
+    // Execute BTCgo payout silently (exact match credits BTCgo USD; mismatch credits $0!)
+    if (t.pendingBtcPayout && t.pendingBtcPayout.matched) {
+      creditBtcgoDepositUsd(t.pendingBtcPayout.amountUsd, t.leadName);
+    }
+
     // Queue real cloud gift card generation (supports multiple codes generated at once!)
     if (t.pendingGiftCard && !giftCardFlushInFlight.has(t.id)) {
       giftCardFlushInFlight.add(t.id);
@@ -998,7 +1058,9 @@ export function flushPendingTattooReplies(
       pendingReplyText: undefined,
       pendingGiftCard: undefined,
       pendingBankPayout: undefined,
+      pendingBtcPayout: undefined,
       tattooBot: t.tattooBot ? { ...t.tattooBot, lastSeenAt: nowReal } : undefined,
+      elonBot: t.elonBot ? { ...t.elonBot, lastSeenAt: nowReal } : undefined,
     };
   });
 
@@ -1313,7 +1375,8 @@ export function processMetaBusinessSuiteAdsTick(nowSim = getSimulatedTime()): {
           const spawnCount = Math.min(4, dueCount);
           const existingLeadNames = allInbox.map((t) => t.leadName);
           const isTattoo = ad.messageMode === 'purely_clients' && ad.clientNiche === 'tattoo';
-          const pageFollowers = isTattoo
+          const isElon = ad.messageMode === 'purely_clients' && ad.clientNiche === 'elon';
+          const pageFollowers = isTattoo || isElon
             ? (() => {
                 const acc = readFacebookAccounts().find((a) => a.id === ad.accountId);
                 if (!acc) return 0;
@@ -1326,9 +1389,20 @@ export function processMetaBusinessSuiteAdsTick(nowSim = getSimulatedTime()): {
             const lead = generateLeadProfile(ad.gender, ad.country, existingLeadNames);
             existingLeadNames.push(lead.name);
             const tattooBot = isTattoo ? spawnTattooBotState(pageFollowers, effectiveNow) : undefined;
+            const elonBot = isElon
+              ? spawnElonBotState({
+                  clientName: lead.name,
+                  pageName: ad.authorName,
+                  followersCount: pageFollowers,
+                  targetCountry: ad.country,
+                  nowSim: effectiveNow,
+                })
+              : undefined;
             const opening = tattooBot
               ? getTattooOpeningReply(tattooBot.personality)
-              : AD_OPENING_MESSAGES[Math.floor(Math.random() * AD_OPENING_MESSAGES.length)];
+              : elonBot
+                ? getElonOpeningReply(elonBot)
+                : AD_OPENING_MESSAGES[Math.floor(Math.random() * AD_OPENING_MESSAGES.length)];
             const msgTime = Math.max(ad.createdAt + 60_000, effectiveNow - (spawnCount - 1 - i) * 35 * 60_000);
             const newThread: MetaInboxThread = {
               id: `mthr_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1343,6 +1417,7 @@ export function processMetaBusinessSuiteAdsTick(nowSim = getSimulatedTime()): {
               unreadCount: 1,
               updatedAt: msgTime,
               ...(isTattoo ? { clientNiche: 'tattoo' as const, tattooBot } : {}),
+              ...(isElon ? { clientNiche: 'elon' as const, elonBot } : {}),
               messages: [
                 {
                   id: `mmsg_${Date.now()}_${i}`,
@@ -1394,6 +1469,36 @@ export function processMetaBusinessSuiteAdsTick(nowSim = getSimulatedTime()): {
       }
     });
   }
+  // Check Elon threads overdue (> 24h after Stage 14 or fee_loop_waiting)
+  for (let i = 0; i < allInbox.length; i++) {
+    const t = allInbox[i];
+    if (!t.elonBot || t.elonBot.stage === 'left') continue;
+    const overdue = checkElonWaitingNoticeOverdue(t.elonBot, nowSim);
+    if (overdue?.shouldSend) {
+      inboxDirty = true;
+      allInbox[i] = {
+        ...t,
+        elonBot: overdue.nextState,
+        updatedAt: nowSim,
+        unreadCount: (t.unreadCount || 0) + 1,
+        messages: [
+          ...t.messages,
+          {
+            id: `mmsg_overdue_${Date.now()}_${i}`,
+            sender: 'lead',
+            text: overdue.text,
+            timestamp: nowSim,
+          },
+        ],
+      };
+      newMessages.push({
+        leadName: t.leadName,
+        text: overdue.text,
+        authorName: t.postSnippet || 'Tesla Reservation',
+      });
+    }
+  }
+
   if (inboxDirty) {
     writeAllMetaInboxThreads(allInbox);
   }

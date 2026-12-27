@@ -189,3 +189,81 @@ export function creditBtcgoFromPurchase(params: {
 
   return { refId, newBtcBalance: nextBtc };
 }
+
+export const BTCGO_CONSTANT_ADDRESS_KEY = 'btcgo_constant_receive_address_v1';
+
+export function getConstantBtcgoAddress(): string {
+  try {
+    const existing = localStorage.getItem(BTCGO_CONSTANT_ADDRESS_KEY);
+    if (existing && /^bc1q[a-z0-9]{38}$/.test(existing.trim())) {
+      return existing.trim();
+    }
+    const charset = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+    // Deterministic per-device/account seed mixed with random salt, saved permanently once created
+    const seedSrc = `${localStorage.getItem('ios_email') || localStorage.getItem('mail_user_email') || 'user'}_${Date.now()}_${Math.random()}`;
+    let hash = 2166136261;
+    for (let i = 0; i < seedSrc.length; i++) {
+      hash ^= seedSrc.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    let suffix = '';
+    for (let i = 0; i < 38; i++) {
+      hash ^= i * 2654435761;
+      hash = Math.imul(hash, 16777619);
+      const idx = Math.abs(hash + Math.floor(Math.random() * charset.length)) % charset.length;
+      suffix += charset[idx];
+    }
+    const addr = `bc1q${suffix}`;
+    localStorage.setItem(BTCGO_CONSTANT_ADDRESS_KEY, addr);
+    return addr;
+  } catch {
+    return 'bc1q00000000000000000000000000000000000000';
+  }
+}
+
+export function creditBtcgoDepositUsd(amountUsd: number, senderName: string): { btcAmount: number; newBalance: number } {
+  const safeUsd = Math.max(0, Number(amountUsd) || 0);
+  if (safeUsd <= 0) return { btcAmount: 0, newBalance: Number(localStorage.getItem('btcgo_btc_balance') || 0) };
+
+  const rawPrice = Number(localStorage.getItem('btcgo_market_price'));
+  const btcPriceUsd = Number.isFinite(rawPrice) && rawPrice >= 55000 && rawPrice <= 80000 ? rawPrice : 64476.34;
+  const btcAmount = Math.round((safeUsd / btcPriceUsd) * 1e8) / 1e8;
+
+  const prevBal = Math.max(0, Number(localStorage.getItem('btcgo_btc_balance') || 0) || 0);
+  const nextBal = Math.round((prevBal + btcAmount) * 1e8) / 1e8;
+  const addr = getConstantBtcgoAddress();
+  const refId = `BTCIN${Date.now().toString(36).toUpperCase()}`;
+
+  try {
+    localStorage.setItem('btcgo_btc_balance', String(nextBal));
+    const rawTxs = localStorage.getItem('btcgo_transactions');
+    const list = rawTxs ? JSON.parse(rawTxs) : [];
+    const entry = {
+      id: refId,
+      type: 'Receive',
+      btcAmount,
+      usdAmount: safeUsd,
+      btcPriceAtTx: btcPriceUsd,
+      addressOrDest: addr,
+      source: `Inbound BTC · ${senderName}`,
+      timestamp: new Date().toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      status: 'Completed',
+    };
+    localStorage.setItem('btcgo_transactions', JSON.stringify([entry, ...(Array.isArray(list) ? list : [])].slice(0, 120)));
+    window.dispatchEvent(new Event('btcgo_external_update'));
+  } catch {
+    // ignore storage errors
+  }
+
+  pushSystemNotification({
+    title: 'BTCgo Deposit Received',
+    messagePreview: `Received $${safeUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${btcAmount.toFixed(8)} BTC) from ${senderName}.`,
+    timestamp: new Date().toISOString(),
+  });
+  return { btcAmount, newBalance: nextBal };
+}

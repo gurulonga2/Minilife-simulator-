@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { getConstantBtcgoAddress } from '../lib/buyBtc';
 import {
   ArrowUpRight,
   ArrowDownLeft,
@@ -153,7 +154,7 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
   // Receive Form States
   const [receiveUnit, setReceiveUnit] = useState<'BTC' | 'USD'>('USD');
   const [receiveAmount, setReceiveAmount] = useState<string>('');
-  const [receiveAddress, setReceiveAddress] = useState<string>(() => generateBtcAddress());
+  const [receiveAddress] = useState<string>(() => getConstantBtcgoAddress());
   const [receiveError, setReceiveError] = useState<string>('');
 
   // Send BTC Form States
@@ -368,7 +369,6 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
     addLog(`BTCgo: Received ${formatBtc(btcAmount)} BTC ($${formatUsd(usdAmount)})`);
 
     setReceiveAmount('');
-    setReceiveAddress(generateBtcAddress());
     setActiveModal(null);
   };
 
@@ -868,7 +868,6 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
                 type="button"
                 onClick={() => {
                   setReceiveError('');
-                  setReceiveAddress(generateBtcAddress());
                   setActiveModal('receive');
                 }}
                 className={`min-h-[48px] rounded-full border font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer ${
@@ -1011,7 +1010,6 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
                 type="button"
                 onClick={() => {
                   setReceiveError('');
-                  setReceiveAddress(generateBtcAddress());
                   setActiveModal('receive');
                 }}
                 className="min-h-[50px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
@@ -1192,15 +1190,8 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
             <div className={`rounded-2xl border p-3.5 space-y-2 ${surfaceMuted}`}>
               <div className="flex items-center justify-between">
                 <span className={`text-[11px] font-medium ${textMuted}`}>
-                  Deposit Address (Native SegWit)
+                  Deposit Address (Native SegWit · Constant)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setReceiveAddress(generateBtcAddress())}
-                  className="text-[11px] font-semibold text-amber-500 hover:text-amber-400 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <RefreshCw className="w-3 h-3" /> New Address
-                </button>
               </div>
               <p
                 id="btcgo_generated_address"

@@ -489,7 +489,13 @@ export function subscribeToWaMessages(
     (snap) => {
       const list = snap.docs
         .map((d) => d.data() as WhatsappMessage)
-        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        .sort((a, b) => {
+          const ra = Number((a as WhatsappMessage & { realCreatedAt?: number }).realCreatedAt ?? a.createdAt ?? 0);
+          const rb = Number((b as WhatsappMessage & { realCreatedAt?: number }).realCreatedAt ?? b.createdAt ?? 0);
+          if (ra !== rb) return ra - rb;
+          if ((a.createdAt || 0) !== (b.createdAt || 0)) return (a.createdAt || 0) - (b.createdAt || 0);
+          return String(a.id || '').localeCompare(String(b.id || ''));
+        });
       onChange(list);
     },
     (err) => handleWaError(err, OperationType.LIST, WA_MESSAGES_COLLECTION)
@@ -520,13 +526,14 @@ export async function sendWaMessage(params: {
   const now = getSimulatedTime();
   const msgId = `wam_${now}_${Math.random().toString(36).slice(2, 7)}`;
 
-  const msg: WhatsappMessage = {
+  const msg: WhatsappMessage & { realCreatedAt?: number } = {
     id: msgId,
     chatId,
     senderPhone: s,
     recipientPhone: r,
     text: cleanText,
     createdAt: now,
+    realCreatedAt: Date.now(),
     status: s === r ? 'read' : 'delivered',
   };
 

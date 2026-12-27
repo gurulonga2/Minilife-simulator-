@@ -9,7 +9,6 @@ import {
   X,
   Check,
   CheckCheck,
-  Radio,
   MessageCircle,
   Image as ImageIcon,
   Plus,
@@ -29,10 +28,9 @@ import {
   appendMessengerMessage,
   getOrCreateMessengerThread,
   markMessengerThreadRead,
-  markMessengerUserMessagesSeen,
   readMessengerThreads,
 } from '../lib/facebook';
-import { META_SUITE_STATE_EVENT } from '../lib/metaBusinessSuite';
+import { META_SUITE_STATE_EVENT, addMetaInboxMessage } from '../lib/metaBusinessSuite';
 import { saveFacebookChatMedia } from '../lib/facebookDb';
 import { FacebookSuggestedFriend } from '../lib/facebookFeedEngine';
 import { FbMultiPhotoGrid } from './FbMultiPhotoGrid';
@@ -49,6 +47,7 @@ import {
   ToolsMessengerAudioBubble,
   ToolsVideoEditBubble,
   ToolsWebsiteLinkPreviewBubble,
+  ToolsWhatsAppVideoCallBubble,
 } from './ToolsMessageBubbles';
 
 interface StagedPhotoItem {
@@ -161,14 +160,8 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
   const [searchQuery, setSearchQuery] = useState('');
   const [userDraft, setUserDraft] = useState('');
 
-  // WhatsApp-style Spoof Mode state:
-  // Tap the Voice Call (Phone) icon OR the Spoof Reply button to switch into Contact Spoof Modal
-  const [isSpoofModalOpen, setIsSpoofModalOpen] = useState(false);
-  const [spoofDraft, setSpoofDraft] = useState('');
-
-  // Multi-image attachment staging (both normal chat & Spoof Mode)
+  // Multi-image attachment staging
   const [userStagedPhotos, setUserStagedPhotos] = useState<StagedPhotoItem[]>([]);
-  const [spoofStagedPhotos, setSpoofStagedPhotos] = useState<StagedPhotoItem[]>([]);
   const [isSendingMedia, setIsSendingMedia] = useState(false);
 
   const [pendingToolDispatch, setPendingToolDispatchState] = useState<ToolsPendingDispatch | null>(() => {
@@ -194,9 +187,7 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
   const userPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const userFileInputRef = useRef<HTMLInputElement | null>(null);
   const { canShareRealFiles } = useHardwareState();
-  const spoofPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
-  const spoofEndRef = useRef<HTMLDivElement | null>(null);
 
   const reloadThreads = () => {
     setThreads(readMessengerThreads(account.id));
@@ -232,19 +223,12 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
     }
   }, [activeThread?.messages.length, activePeerId]);
 
-  useEffect(() => {
-    if (isSpoofModalOpen && spoofEndRef.current) {
-      spoofEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [isSpoofModalOpen, activeThread?.messages.length]);
-
   const handleOpenPeer = (peer: MessengerPeerTarget) => {
     const thread = getOrCreateMessengerThread(account.id, peer);
     markMessengerThreadRead(account.id, thread.peerId);
     reloadThreads();
     setActivePeerId(thread.peerId);
     setUserStagedPhotos([]);
-    setSpoofStagedPhotos([]);
   };
 
   const handlePickUserPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -252,14 +236,6 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
     e.target.value = '';
     if (items.length > 0) {
       setUserStagedPhotos((prev) => [...prev, ...items].slice(0, 12));
-    }
-  };
-
-  const handlePickSpoofPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const items = await readFilesAsStagedPhotos(e.target.files);
-    e.target.value = '';
-    if (items.length > 0) {
-      setSpoofStagedPhotos((prev) => [...prev, ...items].slice(0, 12));
     }
   };
 
@@ -278,72 +254,32 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
         mediaKeys.push(key);
       }
 
-      appendMessengerMessage(
-        account.id,
-        {
-          peerId: activeThread.peerId,
-          peerName: activeThread.peerName,
-          peerAvatarUrl: activeThread.peerAvatarUrl,
-          peerAvatarBg: activeThread.peerAvatarBg,
-          peerVerified: activeThread.peerVerified,
-          peerSubtitle: activeThread.peerSubtitle,
-        },
-        'user',
-        text,
-        mediaKeys.length > 0 ? { mediaKeys } : undefined
-      );
+      if (activeThread.peerId.startsWith('mthr_')) {
+        addMetaInboxMessage(
+          activeThread.peerId,
+          'page',
+          text,
+          mediaKeys.length > 0 ? mediaKeys : undefined
+        );
+      } else {
+        appendMessengerMessage(
+          account.id,
+          {
+            peerId: activeThread.peerId,
+            peerName: activeThread.peerName,
+            peerAvatarUrl: activeThread.peerAvatarUrl,
+            peerAvatarBg: activeThread.peerAvatarBg,
+            peerVerified: activeThread.peerVerified,
+            peerSubtitle: activeThread.peerSubtitle,
+          },
+          'user',
+          text,
+          mediaKeys.length > 0 ? { mediaKeys } : undefined
+        );
+      }
       setUserDraft('');
       setUserStagedPhotos([]);
       reloadThreads();
-    } finally {
-      setIsSendingMedia(false);
-    }
-  };
-
-  // WhatsApp-style Spoof Trigger: tapping Phone icon turns user ticks to Seen & opens Spoof Reply Mode
-  const handleOpenSpoofMode = () => {
-    if (!activeThread) return;
-    markMessengerUserMessagesSeen(account.id, activeThread.peerId);
-    reloadThreads();
-    setIsSpoofModalOpen(true);
-  };
-
-  const handleSendSpoofReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeThread || isSendingMedia) return;
-    const text = spoofDraft.trim();
-    if (!text && spoofStagedPhotos.length === 0) return;
-
-    setIsSendingMedia(true);
-    try {
-      const mediaKeys: string[] = [];
-      for (let i = 0; i < spoofStagedPhotos.length; i++) {
-        const key = `fbm_sp_${account.id}_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
-        await saveFacebookChatMedia(key, spoofStagedPhotos[i].file);
-        mediaKeys.push(key);
-      }
-
-      appendMessengerMessage(
-        account.id,
-        {
-          peerId: activeThread.peerId,
-          peerName: activeThread.peerName,
-          peerAvatarUrl: activeThread.peerAvatarUrl,
-          peerAvatarBg: activeThread.peerAvatarBg,
-          peerVerified: activeThread.peerVerified,
-          peerSubtitle: activeThread.peerSubtitle,
-        },
-        'peer',
-        text,
-        mediaKeys.length > 0 ? { mediaKeys } : undefined
-      );
-      setSpoofDraft('');
-      setSpoofStagedPhotos([]);
-      reloadThreads();
-      const notifBody =
-        text ||
-        (mediaKeys.length > 1 ? `Sent ${mediaKeys.length} photos` : 'Sent a photo');
-      onTriggerNotification?.('Facebook', `${activeThread.peerName}: ${notifBody}`);
     } finally {
       setIsSendingMedia(false);
     }
@@ -428,25 +364,18 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            {/* SECRET SPOOF TRIGGER (Matches WhatsApp Voice Call Spoof Trigger!) */}
-            <button
-              type="button"
-              onClick={handleOpenSpoofMode}
-              title="Voice Call / Spoof Reply Mode"
-              className="w-9 h-9 rounded-full flex items-center justify-center text-[#0084FF] hover:bg-[#0084FF]/10 cursor-pointer"
-              aria-label="Voice call and spoof reply"
+            <span
+              className="w-9 h-9 rounded-full flex items-center justify-center text-[#0084FF]/60"
+              aria-label="Voice call"
             >
               <Phone className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenSpoofMode}
-              title="Spoof Reply"
-              className="w-9 h-9 rounded-full flex items-center justify-center text-[#0084FF] hover:bg-[#0084FF]/10 cursor-pointer"
+            </span>
+            <span
+              className="w-9 h-9 rounded-full flex items-center justify-center text-[#0084FF]/60"
               aria-label="Video call"
             >
               <Video className="w-5 h-5" />
-            </button>
+            </span>
           </div>
         </div>
 
@@ -462,9 +391,6 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
             />
             <p className="text-[16px] font-bold mt-2">{activeThread.peerName}</p>
             <p className={`text-[12px] ${mutedClass}`}>{activeThread.peerSubtitle}</p>
-            <p className={`text-[10.5px] mt-1 ${mutedClass}`}>
-              Tap the phone icon above anytime to reply as {activeThread.peerName.split(' ')[0]} (Spoof Mode).
-            </p>
           </div>
 
           {activeThread.messages.map((msg) => {
@@ -492,6 +418,13 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                       durationSec={msg.toolAttachment.durationSec}
                       statusLabel={msg.seen ? 'Seen' : 'Sent'}
                     />
+                  ) : msg.toolAttachment?.kind === 'video_call' ? (
+                    <div className="px-3 py-2 rounded-2xl bg-[#0084FF] text-white rounded-br-md">
+                      <ToolsWhatsAppVideoCallBubble
+                        durationSec={msg.toolAttachment.durationSec}
+                        timeLabel={msg.timeLabel}
+                      />
+                    </div>
                   ) : msg.toolAttachment?.kind === 'video_edit' ? (
                     <ToolsVideoEditBubble
                       pictureVaultKey={msg.toolAttachment.pictureVaultKey}
@@ -642,13 +575,6 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
             className="hidden"
             onChange={handlePickUserPhotos}
           />
-          <button
-            type="button"
-            onClick={handleOpenSpoofMode}
-            className="px-2.5 h-9 rounded-full bg-[#0084FF]/15 text-[#0084FF] text-[11px] font-bold shrink-0 cursor-pointer"
-          >
-            Spoof
-          </button>
           {canShareRealFiles && (
             <>
               <input
@@ -662,20 +588,24 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                   e.target.value = '';
                   for (const f of files) {
                     const { meta } = await registerSessionFile(f, 'messenger');
-                    appendMessengerMessage(
-                      account.id,
-                      {
-                        peerId: activeThread.peerId,
-                        peerName: activeThread.peerName,
-                        peerAvatarUrl: activeThread.peerAvatarUrl,
-                        peerAvatarBg: activeThread.peerAvatarBg,
-                        peerVerified: activeThread.peerVerified,
-                        peerSubtitle: activeThread.peerSubtitle,
-                      },
-                      'user',
-                      meta.name,
-                      { fileAttachment: meta }
-                    );
+                    if (activeThread.peerId.startsWith('mthr_')) {
+                      addMetaInboxMessage(activeThread.peerId, 'page', meta.name, undefined, undefined, meta);
+                    } else {
+                      appendMessengerMessage(
+                        account.id,
+                        {
+                          peerId: activeThread.peerId,
+                          peerName: activeThread.peerName,
+                          peerAvatarUrl: activeThread.peerAvatarUrl,
+                          peerAvatarBg: activeThread.peerAvatarBg,
+                          peerVerified: activeThread.peerVerified,
+                          peerSubtitle: activeThread.peerSubtitle,
+                        },
+                        'user',
+                        meta.name,
+                        { fileAttachment: meta }
+                      );
+                    }
                   }
                   reloadThreads();
                 }}
@@ -720,143 +650,6 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
             <Send className="w-4 h-4" />
           </button>
         </form>
-
-        {/* FULL-SCREEN WHATSAPP-STYLE SPOOF REPLY MODAL */}
-        {isSpoofModalOpen && (
-          <div
-            id="fb_messenger_spoof_modal"
-            className="absolute inset-0 z-50 bg-[#0B1020] text-white flex flex-col pt-11"
-          >
-            <div className="px-3.5 py-2.5 border-b border-indigo-500/30 bg-indigo-950/60 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[12px] font-extrabold uppercase tracking-wider text-indigo-300 flex items-center gap-1">
-                    <Radio className="w-3.5 h-3.5" /> Spoof Mode Active
-                  </p>
-                  <p className="text-[11px] text-slate-300 truncate">
-                    Replying as <span className="font-bold text-white">{activeThread.peerName}</span>
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsSpoofModalOpen(false)}
-                className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" /> Done
-              </button>
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2">
-              {activeThread.messages.length === 0 ? (
-                <p className="text-center text-xs text-slate-400 py-8">
-                  Type or attach photos below to send a message arriving from {activeThread.peerName}.
-                </p>
-              ) : (
-                activeThread.messages.map((msg) => {
-                  const isPeer = msg.sender === 'peer';
-                  const hasMedia = Array.isArray(msg.mediaKeys) && msg.mediaKeys.length > 0;
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col gap-1 ${isPeer ? 'items-end' : 'items-start'}`}
-                    >
-                      <span className="text-[9.5px] text-slate-400 px-1">
-                        {isPeer ? `${activeThread.peerName} (Spoofed)` : `${account.firstName} (You)`}
-                      </span>
-                      {hasMedia && (
-                        <FbMultiPhotoGrid mediaKeys={msg.mediaKeys!} source="chat" variant="chat" />
-                      )}
-                      {msg.text && (
-                        <div
-                          className={`max-w-[78%] px-3.5 py-2 rounded-2xl text-[13px] ${
-                            isPeer
-                              ? 'bg-indigo-600 text-white rounded-br-sm'
-                              : 'bg-slate-800 text-slate-100 rounded-bl-sm'
-                          }`}
-                        >
-                          {msg.text}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-              <div ref={spoofEndRef} />
-            </div>
-
-            {spoofStagedPhotos.length > 0 && (
-              <div className="px-3 pt-2 pb-1.5 border-t border-slate-800 bg-slate-950 shrink-0">
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {spoofStagedPhotos.map((item) => (
-                    <div
-                      key={item.id}
-                      className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 border border-indigo-400/40"
-                    >
-                      <img src={item.previewUrl} alt="" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSpoofStagedPhotos((prev) => prev.filter((p) => p.id !== item.id))
-                        }
-                        className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-2.5 h-2.5" />
-                      </button>
-                    </div>
-                  ))}
-                  {spoofStagedPhotos.length < 12 && (
-                    <button
-                      type="button"
-                      onClick={() => spoofPhotoInputRef.current?.click()}
-                      className="w-12 h-12 rounded-lg border border-dashed border-indigo-400/50 text-indigo-300 flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <form
-              onSubmit={handleSendSpoofReply}
-              className="px-3 py-3 pb-6 border-t border-slate-800 bg-slate-950 flex items-center gap-2 shrink-0"
-            >
-              <input
-                ref={spoofPhotoInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={handlePickSpoofPhotos}
-              />
-              <button
-                type="button"
-                onClick={() => spoofPhotoInputRef.current?.click()}
-                className="w-9 h-9 rounded-full bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30 flex items-center justify-center shrink-0 cursor-pointer"
-                aria-label="Attach spoof photos"
-              >
-                <ImageIcon className="w-4 h-4" />
-              </button>
-              <input
-                type="text"
-                value={spoofDraft}
-                onChange={(e) => setSpoofDraft(e.target.value)}
-                placeholder={`Reply as ${activeThread.peerName}...`}
-                autoFocus
-                className="flex-1 min-w-0 h-10 px-3.5 rounded-full bg-slate-900 border border-indigo-500/40 text-white text-[13.5px] placeholder-slate-400 focus:outline-none focus:border-indigo-400"
-              />
-              <button
-                type="submit"
-                disabled={isSendingMedia || (!spoofDraft.trim() && spoofStagedPhotos.length === 0)}
-                className="px-4 h-10 rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <Send className="w-3.5 h-3.5" /> Send
-              </button>
-            </form>
-          </div>
-        )}
       </div>
     );
   }
@@ -880,9 +673,6 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
           </button>
           <h2 className="text-[20px] font-extrabold tracking-tight">Chats</h2>
         </div>
-        <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#0084FF]/15 text-[#0084FF]">
-          Spoof Ready
-        </span>
       </div>
 
       {/* Search */}
@@ -931,7 +721,7 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
             </div>
             <p className="text-[14px] font-bold">No conversations yet</p>
             <p className={`text-[12px] mt-1 ${mutedClass}`}>
-              Tap anyone above or tap Message on any friend or creator profile to start chatting and use Spoof replies.
+              Tap anyone above or tap Message on any friend or creator profile to start chatting.
             </p>
           </div>
         ) : (
@@ -974,15 +764,17 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                       ? `${last.sender === 'user' ? 'You: ' : ''}${
                           last.toolAttachment?.kind === 'audio'
                             ? '🎤 Voice message'
-                            : last.toolAttachment?.kind === 'video_edit'
-                              ? '🎬 Video'
-                              : last.text
-                                ? last.mediaKeys && last.mediaKeys.length > 0
-                                  ? `📷 ${last.text}`
-                                  : last.text
-                                : last.mediaKeys && last.mediaKeys.length > 1
-                                  ? `Sent ${last.mediaKeys.length} photos`
-                                  : 'Sent a photo'
+                            : last.toolAttachment?.kind === 'video_call'
+                              ? '📹 Video call'
+                              : last.toolAttachment?.kind === 'video_edit'
+                                ? '🎬 Video'
+                                : last.text
+                                  ? last.mediaKeys && last.mediaKeys.length > 0
+                                    ? `📷 ${last.text}`
+                                    : last.text
+                                  : last.mediaKeys && last.mediaKeys.length > 1
+                                    ? `Sent ${last.mediaKeys.length} photos`
+                                    : 'Sent a photo'
                         }`
                       : 'Tap to start messaging'}
                   </p>
@@ -998,91 +790,43 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
         )}
       </div>
 
-      {/* Pending tools.com Messenger Audio Contact Picker */}
-      {pendingToolDispatch && pendingToolDispatch.kind === 'audio' && (
-        <div className="absolute inset-0 z-[60] bg-black/75 flex flex-col pt-12">
-          <div className={`flex-1 flex flex-col rounded-t-3xl overflow-hidden ${bgClass}`}>
-            <div className={`px-4 py-3 border-b flex items-center justify-between ${borderClass}`}>
-              <div>
-                <p className="text-sm font-bold">Send Messenger Audio</p>
-                <p className={`text-[11px] ${mutedClass}`}>Select one or multiple contacts</p>
+      {/* Pending tools.com Messenger Contact Picker (Audio, Video Edit, Video Call) */}
+      {pendingToolDispatch && (() => {
+        const maxSelectable =
+          pendingToolDispatch.kind === 'video_call'
+            ? 1
+            : Math.max(1, pendingToolDispatch.maxContacts || 1);
+        const title =
+          pendingToolDispatch.kind === 'video_call'
+            ? 'Start Messenger Video Call'
+            : pendingToolDispatch.kind === 'video_edit'
+              ? 'Send Messenger Video'
+              : 'Send Messenger Audio';
+        return (
+          <div className="absolute inset-0 z-[60] bg-black/75 flex flex-col pt-12">
+            <div className={`flex-1 flex flex-col rounded-t-3xl overflow-hidden ${bgClass}`}>
+              <div className={`px-4 py-3 border-b flex items-center justify-between ${borderClass}`}>
+                <div>
+                  <p className="text-sm font-bold">{title}</p>
+                  <p className={`text-[11px] ${mutedClass}`}>
+                    Select up to {maxSelectable} contact{maxSelectable > 1 ? 's' : ''} ({selectedToolPeerIds.length}/{maxSelectable})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearPendingToolDispatch();
+                    setPendingToolDispatchState(null);
+                    setSelectedToolPeerIds([]);
+                  }}
+                  className="text-xs font-semibold text-rose-500 cursor-pointer"
+                >
+                  Cancel
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  clearPendingToolDispatch();
-                  setPendingToolDispatchState(null);
-                }}
-                className="text-xs font-semibold text-rose-500 cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
 
-            <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-              {(() => {
-                const candidateMap = new Map<string, MessengerPeerTarget>();
-                threads.forEach((t) =>
-                  candidateMap.set(t.peerId, {
-                    peerId: t.peerId,
-                    peerName: t.peerName,
-                    peerAvatarUrl: t.peerAvatarUrl,
-                    peerAvatarBg: t.peerAvatarBg,
-                    peerVerified: t.peerVerified,
-                    peerSubtitle: t.peerSubtitle,
-                  })
-                );
-                quickPeople.forEach((p) => {
-                  if (!candidateMap.has(p.peerId)) candidateMap.set(p.peerId, p);
-                });
-                const candidates = Array.from(candidateMap.values());
-                return candidates.map((person) => {
-                  const selected = selectedToolPeerIds.includes(person.peerId);
-                  return (
-                    <button
-                      key={person.peerId}
-                      type="button"
-                      onClick={() =>
-                        setSelectedToolPeerIds((prev) =>
-                          prev.includes(person.peerId)
-                            ? prev.filter((id) => id !== person.peerId)
-                            : [...prev, person.peerId]
-                        )
-                      }
-                      className={`w-full p-2.5 rounded-xl flex items-center justify-between gap-3 text-left cursor-pointer ${
-                        selected ? 'bg-[#0084FF]/15' : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <MessengerAvatar
-                          src={person.peerAvatarUrl}
-                          name={person.peerName}
-                          bg={person.peerAvatarBg}
-                          sizeClass="w-10 h-10"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold truncate">{person.peerName}</p>
-                          <p className={`text-[10.5px] truncate ${mutedClass}`}>{person.peerSubtitle}</p>
-                        </div>
-                      </div>
-                      <div
-                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                          selected ? 'bg-[#0084FF] border-[#0084FF] text-white' : 'border-zinc-400'
-                        }`}
-                      >
-                        {selected && <Check className="w-3 h-3" />}
-                      </div>
-                    </button>
-                  );
-                });
-              })()}
-            </div>
-
-            <div className={`p-4 pb-7 border-t ${borderClass}`}>
-              <button
-                type="button"
-                disabled={selectedToolPeerIds.length === 0}
-                onClick={() => {
+              <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+                {(() => {
                   const candidateMap = new Map<string, MessengerPeerTarget>();
                   threads.forEach((t) =>
                     candidateMap.set(t.peerId, {
@@ -1097,41 +841,135 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                   quickPeople.forEach((p) => {
                     if (!candidateMap.has(p.peerId)) candidateMap.set(p.peerId, p);
                   });
-
-                  const toolAttachment: ToolsChatAttachment = {
-                    kind: 'audio',
-                    platform: 'Messenger',
-                    durationSec: pendingToolDispatch.durationSec,
-                    customVoice: pendingToolDispatch.customVoice,
-                    whatToSay: pendingToolDispatch.whatToSay,
-                  };
-
-                  selectedToolPeerIds.forEach((pid) => {
-                    const target = candidateMap.get(pid);
-                    if (!target) return;
-                    appendMessengerMessage(account.id, target, 'user', '', { toolAttachment });
+                  const candidates = Array.from(candidateMap.values());
+                  return candidates.map((person) => {
+                    const selected = selectedToolPeerIds.includes(person.peerId);
+                    const atCap = !selected && selectedToolPeerIds.length >= maxSelectable;
+                    return (
+                      <button
+                        key={person.peerId}
+                        type="button"
+                        disabled={atCap}
+                        onClick={() =>
+                          setSelectedToolPeerIds((prev) => {
+                            if (prev.includes(person.peerId)) {
+                              return prev.filter((id) => id !== person.peerId);
+                            }
+                            if (prev.length >= maxSelectable) return prev;
+                            return [...prev, person.peerId];
+                          })
+                        }
+                        className={`w-full p-2.5 rounded-xl flex items-center justify-between gap-3 text-left ${
+                          selected
+                            ? 'bg-[#0084FF]/15 cursor-pointer'
+                            : atCap
+                              ? 'opacity-45 cursor-not-allowed'
+                              : 'cursor-pointer'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <MessengerAvatar
+                            src={person.peerAvatarUrl}
+                            name={person.peerName}
+                            bg={person.peerAvatarBg}
+                            sizeClass="w-10 h-10"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">{person.peerName}</p>
+                            <p className={`text-[10.5px] truncate ${mutedClass}`}>{person.peerSubtitle}</p>
+                          </div>
+                        </div>
+                        <div
+                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                            selected ? 'bg-[#0084FF] border-[#0084FF] text-white' : 'border-zinc-400'
+                          }`}
+                        >
+                          {selected && <Check className="w-3 h-3" />}
+                        </div>
+                      </button>
+                    );
                   });
+                })()}
+              </div>
 
-                  consumeToolUsageAfterDispatch(pendingToolDispatch);
-                  const firstPeerId = selectedToolPeerIds[0];
-                  setPendingToolDispatchState(null);
-                  setSelectedToolPeerIds([]);
-                  reloadThreads();
-                  if (firstPeerId) setActivePeerId(firstPeerId);
-                  onTriggerNotification?.(
-                    'Messenger',
-                    `Audio sent to ${selectedToolPeerIds.length} contact(s). Script sent to Mail.`
-                  );
-                }}
-                className="w-full py-3 rounded-2xl bg-[#0084FF] disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                <span>Send ({selectedToolPeerIds.length})</span>
-              </button>
+              <div className={`p-4 pb-7 border-t ${borderClass}`}>
+                <button
+                  type="button"
+                  disabled={selectedToolPeerIds.length === 0}
+                  onClick={() => {
+                    const candidateMap = new Map<string, MessengerPeerTarget>();
+                    threads.forEach((t) =>
+                      candidateMap.set(t.peerId, {
+                        peerId: t.peerId,
+                        peerName: t.peerName,
+                        peerAvatarUrl: t.peerAvatarUrl,
+                        peerAvatarBg: t.peerAvatarBg,
+                        peerVerified: t.peerVerified,
+                        peerSubtitle: t.peerSubtitle,
+                      })
+                    );
+                    quickPeople.forEach((p) => {
+                      if (!candidateMap.has(p.peerId)) candidateMap.set(p.peerId, p);
+                    });
+
+                    const toolAttachment: ToolsChatAttachment =
+                      pendingToolDispatch.kind === 'video_call'
+                        ? {
+                            kind: 'video_call',
+                            platform: 'Messenger',
+                            durationSec: pendingToolDispatch.durationSec,
+                            meName: pendingToolDispatch.meName,
+                            receiverName: pendingToolDispatch.receiverName,
+                            topic: pendingToolDispatch.topic,
+                            description: pendingToolDispatch.description,
+                          }
+                        : pendingToolDispatch.kind === 'video_edit'
+                          ? {
+                              kind: 'video_edit',
+                              durationSec: pendingToolDispatch.durationSec,
+                              pictureVaultKey: pendingToolDispatch.pictureVaultKey,
+                              description: pendingToolDispatch.description,
+                            }
+                          : {
+                              kind: 'audio',
+                              platform: 'Messenger',
+                              durationSec: pendingToolDispatch.durationSec,
+                              customVoice: pendingToolDispatch.customVoice,
+                              whatToSay: pendingToolDispatch.whatToSay,
+                            };
+
+                    selectedToolPeerIds.forEach((pid) => {
+                      if (pid.startsWith('mthr_')) {
+                        addMetaInboxMessage(pid, 'page', '', undefined, toolAttachment);
+                      } else {
+                        const target = candidateMap.get(pid);
+                        if (!target) return;
+                        appendMessengerMessage(account.id, target, 'user', '', { toolAttachment });
+                      }
+                    });
+
+                    const sentCount = selectedToolPeerIds.length;
+                    consumeToolUsageAfterDispatch(pendingToolDispatch, sentCount);
+                    const firstPeerId = selectedToolPeerIds[0];
+                    setPendingToolDispatchState(null);
+                    setSelectedToolPeerIds([]);
+                    reloadThreads();
+                    if (firstPeerId) setActivePeerId(firstPeerId);
+                    onTriggerNotification?.(
+                      'Messenger',
+                      `Sent to ${sentCount} contact(s). Script sent to Mail.`
+                    );
+                  }}
+                  className="w-full py-3 rounded-2xl bg-[#0084FF] disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Send ({selectedToolPeerIds.length})</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

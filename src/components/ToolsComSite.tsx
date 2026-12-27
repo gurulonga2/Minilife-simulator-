@@ -159,6 +159,7 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
   const [vcReceiverName, setVcReceiverName] = useState('');
   const [vcTopic, setVcTopic] = useState('');
   const [vcDescription, setVcDescription] = useState('');
+  const [vcPlatform, setVcPlatform] = useState<'WhatsApp' | 'Messenger' | 'Inbox'>('WhatsApp');
 
   const [activeVeUse, setActiveVeUse] = useState<Extract<ToolsUsageItem, { kind: 'video_edit' }> | null>(null);
   const [veDescription, setVeDescription] = useState('');
@@ -514,6 +515,7 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
       durationSec: activeAudioUse.durationSec,
       customVoice: audioCustomVoice.trim(),
       whatToSay: audioWhatToSay.trim(),
+      maxContacts: Math.max(1, activeAudioUse.remainingCount || 1),
       createdAt: getSimulatedTime(),
     });
     const targetPlatform = activeAudioUse.platform;
@@ -527,7 +529,7 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
     }
     onTriggerNotification(
       'tools.com Audio Ready',
-      `Select contacts in ${targetPlatform} to send the audio message.`
+      `Select up to ${Math.max(1, activeAudioUse.remainingCount || 1)} contact(s) in ${targetPlatform} to send.`
     );
   };
 
@@ -537,16 +539,18 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
       showToast('Fill in Me, Receiver, Topic, and Description.', 'err');
       return;
     }
+    const chosenPlatform = vcPlatform;
     setPendingToolDispatch({
       dispatchId: `tdisp_${Date.now()}`,
       usageId: activeVcUse.id,
       kind: 'video_call',
-      platform: 'WhatsApp',
+      platform: chosenPlatform,
       durationSec: activeVcUse.durationSec,
       meName: vcMeName.trim(),
       receiverName: vcReceiverName.trim(),
       topic: vcTopic.trim(),
       description: vcDescription.trim(),
+      maxContacts: Math.max(1, activeVcUse.remainingCount || 1),
       createdAt: getSimulatedTime(),
     });
     setActiveVcUse(null);
@@ -554,8 +558,17 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
     setVcReceiverName('');
     setVcTopic('');
     setVcDescription('');
-    setActiveApp?.('whatsapp');
-    onTriggerNotification('tools.com Video Call', 'Select one contact in WhatsApp to send.');
+    if (chosenPlatform === 'WhatsApp') {
+      setActiveApp?.('whatsapp');
+    } else if (chosenPlatform === 'Inbox') {
+      setActiveApp?.('metabusiness');
+    } else {
+      setActiveApp?.('facebook');
+    }
+    onTriggerNotification(
+      'tools.com Video Call',
+      `Select one contact in ${chosenPlatform} to send.`
+    );
   };
 
   const handleSubmitVideoEditUse = () => {
@@ -572,6 +585,7 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
       durationSec: activeVeUse.durationSec,
       pictureVaultKey: activeVeUse.pictureVaultKey,
       description: veDescription.trim(),
+      maxContacts: Math.max(1, activeVeUse.remainingCount || 1),
       createdAt: getSimulatedTime(),
     });
     const chosenPlatform = vePlatform;
@@ -584,7 +598,7 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
     }
     onTriggerNotification(
       'tools.com Video Edit',
-      `Select contacts in ${chosenPlatform} to send.`
+      `Select up to ${Math.max(1, activeVeUse.remainingCount || 1)} contact(s) in ${chosenPlatform} to send.`
     );
   };
 
@@ -1784,12 +1798,32 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
               />
             </div>
 
+            <div className="space-y-1">
+              <label className="text-[10.5px] font-semibold text-zinc-300 block">Send Via</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['WhatsApp', 'Messenger', 'Inbox'] as const).map((plat) => (
+                  <button
+                    key={plat}
+                    type="button"
+                    onClick={() => setVcPlatform(plat)}
+                    className={`py-1.5 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${
+                      vcPlatform === plat
+                        ? 'bg-emerald-600 border-emerald-500 text-white'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    {plat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={handleSubmitVideoCallUse}
               className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <span>Open WhatsApp & Select 1 Contact</span>
+              <span>Open {vcPlatform} & Select 1 Contact</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
           </div>

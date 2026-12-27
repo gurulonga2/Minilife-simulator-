@@ -36,7 +36,6 @@ import {
   AlertCircle,
   UserPlus,
   BarChart3,
-  Bot,
   Paperclip,
   FileText,
 } from 'lucide-react';
@@ -95,7 +94,6 @@ import {
   editMetaInboxMessage,
   estimateDailyImpressions,
   flushPendingTattooReplies,
-  generateSpoofLeadReply,
   getMetaSuiteActiveAccount,
   getPostsForMetaAccount,
   getThreadPresenceLabel,
@@ -128,6 +126,7 @@ import {
   ToolsMessengerAudioBubble,
   ToolsVideoEditBubble,
   ToolsWebsiteLinkPreviewBubble,
+  ToolsWhatsAppVideoCallBubble,
 } from './ToolsMessageBubbles';
 
 interface MetaBusinessSuiteAppProps {
@@ -286,9 +285,9 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Boost Post Wizard State
-  const [boostGoal, setBoostGoal] = useState<MetaAdGoal>('messages');
-  const [boostMessageMode, setBoostMessageMode] = useState<MetaMessageMode>('purely_clients');
-  const [boostClientNiche, setBoostClientNiche] = useState<MetaClientNiche>('tattoo');
+  const [boostGoal, setBoostGoal] = useState<MetaAdGoal>('followers');
+  const [boostMessageMode, setBoostMessageMode] = useState<MetaMessageMode | null>(null);
+  const [boostClientNiche, setBoostClientNiche] = useState<MetaClientNiche | null>(null);
   const [audienceName, setAudienceName] = useState('Advantage+ audience');
   const [presenceNow, setPresenceNow] = useState(() => Date.now());
   const [audienceCountry, setAudienceCountry] = useState('Nigeria');
@@ -316,8 +315,6 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
   const chatPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const chatFileInputRef = useRef<HTMLInputElement | null>(null);
   const { canShareRealFiles } = useHardwareState();
-  const [spoofMode, setSpoofMode] = useState(false);
-  const [spoofSender, setSpoofSender] = useState<'page' | 'lead'>('lead');
   const [activeMsgActionId, setActiveMsgActionId] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingMsgText, setEditingMsgText] = useState('');
@@ -765,9 +762,9 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
 
   const handleStartBoostPost = (post: FacebookUserPost) => {
     setBoostingPost(post);
-    setBoostGoal('messages');
-    setBoostMessageMode('purely_clients');
-    setBoostClientNiche('tattoo');
+    setBoostGoal('followers');
+    setBoostMessageMode(null);
+    setBoostClientNiche(null);
     setAudienceName('Advantage+ audience');
     setAudienceCountry(activeAccount?.accountCountry || 'Nigeria');
     setAudienceMinAge(18);
@@ -784,13 +781,24 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
 
   const handleConfirmBoostNow = () => {
     if (!activeAccount || !boostingPost) return;
+    if (boostGoal === 'messages' && !boostMessageMode) {
+      setBoostError('Select Purely business or Purely clients first.');
+      return;
+    }
+    if (boostGoal === 'messages' && boostMessageMode === 'purely_clients' && !boostClientNiche) {
+      setBoostError('Select a client update niche first.');
+      return;
+    }
     setBoostError(null);
     const res = createMetaBoostedAd({
       account: activeAccount,
       post: boostingPost,
       goal: boostGoal,
-      messageMode: boostGoal === 'messages' ? boostMessageMode : undefined,
-      clientNiche: boostGoal === 'messages' && boostMessageMode === 'purely_clients' ? boostClientNiche : undefined,
+      messageMode: boostGoal === 'messages' ? (boostMessageMode ?? undefined) : undefined,
+      clientNiche:
+        boostGoal === 'messages' && boostMessageMode === 'purely_clients'
+          ? (boostClientNiche ?? undefined)
+          : undefined,
       audienceName,
       country: audienceCountry,
       minAge: audienceMinAge,
@@ -833,10 +841,9 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
         await saveFacebookChatMedia(key, chatStagedPhotos[i].file);
         mediaKeys.push(key);
       }
-      const sender: 'lead' | 'page' = spoofMode ? spoofSender : 'page';
       addMetaInboxMessage(
         selectedThread.id,
-        sender,
+        'page',
         text,
         mediaKeys.length > 0 ? mediaKeys : undefined
       );
@@ -846,14 +853,6 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
     } finally {
       setIsSendingChatMedia(false);
     }
-  };
-
-  const handleTriggerSpoofReply = () => {
-    if (!selectedThread) return;
-    const lastPageMsg = [...selectedThread.messages].reverse().find((m) => m.sender === 'page');
-    const reply = generateSpoofLeadReply(lastPageMsg?.text || 'hello');
-    addMetaInboxMessage(selectedThread.id, 'lead', reply);
-    reloadSuiteData();
   };
 
   const handleSaveEditedMsg = (threadId: string, msgId: string) => {
@@ -1376,7 +1375,14 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                 return (
                   <button
                     key={g.id}
-                    onClick={() => setBoostGoal(g.id)}
+                    onClick={() => {
+                      setBoostGoal(g.id);
+                      if (g.id === 'messages') {
+                        setBoostMessageMode(null);
+                        setBoostClientNiche(null);
+                      }
+                      setBoostError(null);
+                    }}
                     className={`w-full text-left p-3 rounded-xl border flex items-start justify-between gap-3 transition cursor-pointer ${
                       selected ? 'border-[#1877F2] bg-blue-50/40' : 'border-slate-200 bg-white'
                     }`}
@@ -1490,6 +1496,11 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
             </div>
           )}
 
+          {/* Gate Audience, Budget, Payment & Boost Button when Get messages needs Message source selection */}
+          {(boostGoal !== 'messages' ||
+            (boostMessageMode !== null &&
+              (boostMessageMode !== 'purely_clients' || boostClientNiche !== null))) && (
+          <>
           {/* 3. Choose audience */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -1749,16 +1760,22 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
 
-        <div className="absolute bottom-0 inset-x-0 p-3.5 bg-white border-t border-slate-200 shadow-lg">
-          <button
-            onClick={handleConfirmBoostNow}
-            className="w-full py-3 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-[13px] font-bold active:scale-[0.99] transition cursor-pointer"
-          >
-            Boost post now
-          </button>
-        </div>
+        {(boostGoal !== 'messages' ||
+          (boostMessageMode !== null &&
+            (boostMessageMode !== 'purely_clients' || boostClientNiche !== null))) && (
+          <div className="absolute bottom-0 inset-x-0 p-3.5 bg-white border-t border-slate-200 shadow-lg">
+            <button
+              onClick={handleConfirmBoostNow}
+              className="w-full py-3 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-[13px] font-bold active:scale-[0.99] transition cursor-pointer"
+            >
+              Boost post now
+            </button>
+          </div>
+        )}
 
         {/* Allow Add Balance modal to open right over Boost Post screen */}
         {showAddBalance && renderAddBalanceModal()}
@@ -2075,7 +2092,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
             >
               {(selectedThread.leadName[0] || 'U').toUpperCase()}
             </div>
-            {selectedThread.tattooBot && (
+            {(selectedThread.tattooBot || selectedThread.elonBot) && (
               <span
                 className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
                   isThreadInActiveBurst(selectedThread, presenceNow) ? 'bg-emerald-500' : 'bg-slate-300'
@@ -2093,22 +2110,11 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               )}
             </div>
             <p className="text-[10px] text-slate-500 truncate">
-              {selectedThread.tattooBot
+              {selectedThread.tattooBot || selectedThread.elonBot
                 ? getThreadPresenceLabel(selectedThread, presenceNow) || `${selectedThread.leadCountry}`
                 : `${selectedThread.leadCountry} · ${selectedThread.leadGender === 'male' ? 'Male' : 'Female'} · ${selectedThread.isCloudThread ? 'Cloud inquiry' : 'Ad reply'}`}
             </p>
           </div>
-          <button
-            onClick={() => setSpoofMode((v) => !v)}
-            className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 border transition cursor-pointer ${
-              spoofMode
-                ? 'bg-purple-600 text-white border-purple-600'
-                : 'bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            <Bot className="w-3 h-3" />
-            Spoof {spoofMode ? 'ON' : 'OFF'}
-          </button>
         </div>
 
         {/* Sponsored Context Pill */}
@@ -2169,6 +2175,18 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                     <ToolsMessengerAudioBubble
                       durationSec={m.toolAttachment.durationSec}
                       statusLabel="Sent"
+                    />
+                  </div>
+                ) : m.toolAttachment?.kind === 'video_call' ? (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setActiveMsgActionId((prev) => (prev === m.id ? null : m.id))}
+                    className="px-3 py-2 rounded-2xl bg-[#1877F2] text-white rounded-br-sm cursor-pointer shadow-xs"
+                  >
+                    <ToolsWhatsAppVideoCallBubble
+                      durationSec={m.toolAttachment.durationSec}
+                      timeLabel={timeLabel}
                     />
                   </div>
                 ) : m.toolAttachment?.kind === 'video_edit' ? (
@@ -2281,40 +2299,8 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
           <div ref={chatEndRef} />
         </div>
 
-        {/* Spoof Toolbar + Multi-Photo Preview + Input */}
+        {/* Multi-Photo Preview + Input */}
         <div className="p-2.5 pb-6 bg-white border-t border-slate-200 space-y-2 shrink-0">
-          {spoofMode && (
-            <div className="flex items-center justify-between gap-2 bg-purple-50 border border-purple-200 rounded-xl px-2.5 py-1.5">
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setSpoofSender('lead')}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
-                    spoofSender === 'lead'
-                      ? 'bg-purple-600 text-white'
-                      : 'text-purple-700 hover:bg-purple-100'
-                  }`}
-                >
-                  Send as {selectedThread.leadName.split(' ')[0]}
-                </button>
-                <button
-                  onClick={() => setSpoofSender('page')}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
-                    spoofSender === 'page'
-                      ? 'bg-[#1877F2] text-white'
-                      : 'text-purple-700 hover:bg-purple-100'
-                  }`}
-                >
-                  Send as Page
-                </button>
-              </div>
-              <button
-                onClick={handleTriggerSpoofReply}
-                className="text-[10px] font-bold text-purple-700 underline cursor-pointer shrink-0"
-              >
-                Auto-Reply
-              </button>
-            </div>
-          )}
 
           {chatStagedPhotos.length > 0 && (
             <div className="space-y-1">
@@ -2382,11 +2368,10 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                   onChange={async (e) => {
                     const files = Array.from(e.target.files || []) as File[];
                     if (files.length === 0 || !selectedThread) return;
-                    const sender: 'lead' | 'page' = spoofMode ? spoofSender : 'page';
                     e.target.value = '';
                     for (const f of files) {
                       const { meta } = await registerSessionFile(f, 'meta');
-                      addMetaInboxMessage(selectedThread.id, sender, meta.name, undefined, undefined, meta);
+                      addMetaInboxMessage(selectedThread.id, 'page', meta.name, undefined, undefined, meta);
                     }
                     reloadSuiteData();
                   }}
@@ -2421,9 +2406,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               placeholder={
                 chatStagedPhotos.length > 0
                   ? 'Add a caption (optional)...'
-                  : spoofMode && spoofSender === 'lead'
-                    ? `Type spoof message as ${selectedThread.leadName}...`
-                    : `Reply as ${identityName}...`
+                  : `Reply as ${identityName}...`
               }
               className="flex-1 min-w-0 bg-slate-100 rounded-full px-3.5 py-2 text-[12px] text-slate-900 placeholder:text-slate-400 outline-none"
             />
@@ -2432,9 +2415,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               disabled={isSendingChatMedia || (!chatInput.trim() && chatStagedPhotos.length === 0)}
               className={`w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 transition cursor-pointer ${
                 !isSendingChatMedia && (chatInput.trim() || chatStagedPhotos.length > 0)
-                  ? spoofMode && spoofSender === 'lead'
-                    ? 'bg-purple-600'
-                    : 'bg-[#1877F2]'
+                  ? 'bg-[#1877F2]'
                   : 'bg-slate-300 cursor-not-allowed'
               }`}
             >
@@ -2881,7 +2862,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               <div>
                 <h2 className="text-[15px] font-extrabold text-slate-900">Inbox</h2>
                 <p className="text-[11px] text-slate-500">
-                  Ad replies & customer messages · Spoof & Edit enabled
+                  Ad replies & customer messages
                 </p>
               </div>
               <span className="text-[11px] font-bold text-[#1877F2]">
@@ -2889,128 +2870,147 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               </span>
             </div>
 
-            {pendingToolDispatch && (
-              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-extrabold text-slate-900">
-                      {pendingToolDispatch.kind === 'video_edit'
-                        ? 'Send Video Edit to Inbox Contacts'
-                        : 'Send Audio to Inbox Contacts'}
-                    </p>
-                    <p className="text-[10.5px] text-slate-600">
-                      Select one or multiple threads below, then tap Send.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearPendingToolDispatch();
-                      setPendingToolDispatchState(null);
-                      setToolSelectedThreadIds([]);
-                    }}
-                    className="text-[11px] font-bold text-rose-600 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-
-                {inboxThreads.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">
-                    No Inbox conversations yet. Boost a post with &ldquo;Get messages&rdquo; first so leads appear.
-                  </p>
-                ) : (
-                  <>
-                    <div className="max-h-48 overflow-y-auto divide-y divide-blue-100 bg-white rounded-xl border border-blue-100">
-                      {inboxThreads.map((t) => {
-                        const checked = toolSelectedThreadIds.includes(t.id);
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() =>
-                              setToolSelectedThreadIds((prev) =>
-                                prev.includes(t.id)
-                                  ? prev.filter((id) => id !== t.id)
-                                  : [...prev, t.id]
-                              )
-                            }
-                            className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-blue-50/50"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div
-                                className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
-                                style={{ background: t.avatarBg }}
-                              >
-                                {(t.leadName[0] || 'U').toUpperCase()}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900 truncate">{t.leadName}</p>
-                                <p className="text-[10px] text-slate-500 truncate">{t.leadCountry}</p>
-                              </div>
-                            </div>
-                            <div
-                              className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                checked ? 'bg-[#1877F2] border-[#1877F2] text-white' : 'border-slate-300'
-                              }`}
-                            >
-                              {checked && <Check className="w-2.5 h-2.5" />}
-                            </div>
-                          </button>
-                        );
-                      })}
+            {pendingToolDispatch && (() => {
+              const maxSelectable =
+                pendingToolDispatch.kind === 'video_call'
+                  ? 1
+                  : Math.max(1, pendingToolDispatch.maxContacts || 1);
+              return (
+                <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-extrabold text-slate-900">
+                        {pendingToolDispatch.kind === 'video_call'
+                          ? 'Start Video Call with Inbox Contact'
+                          : pendingToolDispatch.kind === 'video_edit'
+                            ? 'Send Video Edit to Inbox Contacts'
+                            : 'Send Audio to Inbox Contacts'}
+                      </p>
+                      <p className="text-[10.5px] text-slate-600">
+                        Select up to {maxSelectable} thread{maxSelectable > 1 ? 's' : ''} ({toolSelectedThreadIds.length}/{maxSelectable}).
+                      </p>
                     </div>
-
                     <button
                       type="button"
-                      disabled={toolSelectedThreadIds.length === 0}
                       onClick={() => {
-                        const toolAttachment: ToolsChatAttachment =
-                          pendingToolDispatch.kind === 'video_edit'
-                            ? {
-                                kind: 'video_edit',
-                                durationSec: pendingToolDispatch.durationSec,
-                                pictureVaultKey: pendingToolDispatch.pictureVaultKey,
-                                description: pendingToolDispatch.description,
-                              }
-                            : {
-                                kind: 'audio',
-                                platform: 'Messenger',
-                                durationSec: pendingToolDispatch.durationSec,
-                                customVoice:
-                                  pendingToolDispatch.kind === 'audio'
-                                    ? pendingToolDispatch.customVoice
-                                    : '',
-                                whatToSay:
-                                  pendingToolDispatch.kind === 'audio'
-                                    ? pendingToolDispatch.whatToSay
-                                    : '',
-                              };
-
-                        toolSelectedThreadIds.forEach((tid) => {
-                          addMetaInboxMessage(tid, 'page', '', undefined, toolAttachment);
-                        });
-                        consumeToolUsageAfterDispatch(pendingToolDispatch);
-                        const firstTid = toolSelectedThreadIds[0];
+                        clearPendingToolDispatch();
                         setPendingToolDispatchState(null);
                         setToolSelectedThreadIds([]);
-                        reloadSuiteData();
-                        if (firstTid) setSelectedThreadId(firstTid);
-                        onTriggerNotification?.(
-                          'Meta Business Suite',
-                          `Sent to ${toolSelectedThreadIds.length} Inbox thread(s). Script sent to Mail.`,
-                          'Meta Business'
-                        );
                       }}
-                      className="w-full py-2.5 rounded-xl bg-[#1877F2] disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="text-[11px] font-bold text-rose-600 cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Send ({toolSelectedThreadIds.length})</span>
+                      Cancel
                     </button>
-                  </>
-                )}
-              </div>
-            )}
+                  </div>
+
+                  {inboxThreads.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">
+                      No Inbox conversations yet. Boost a post with &ldquo;Get messages&rdquo; first so leads appear.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="max-h-48 overflow-y-auto divide-y divide-blue-100 bg-white rounded-xl border border-blue-100">
+                        {inboxThreads.map((t) => {
+                          const checked = toolSelectedThreadIds.includes(t.id);
+                          const atCap = !checked && toolSelectedThreadIds.length >= maxSelectable;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              disabled={atCap}
+                              onClick={() =>
+                                setToolSelectedThreadIds((prev) => {
+                                  if (prev.includes(t.id)) {
+                                    return prev.filter((id) => id !== t.id);
+                                  }
+                                  if (prev.length >= maxSelectable) return prev;
+                                  return [...prev, t.id];
+                                })
+                              }
+                              className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left ${
+                                atCap ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer hover:bg-blue-50/50'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div
+                                  className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
+                                  style={{ background: t.avatarBg }}
+                                >
+                                  {(t.leadName[0] || 'U').toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900 truncate">{t.leadName}</p>
+                                  <p className="text-[10px] text-slate-500 truncate">{t.leadCountry}</p>
+                                </div>
+                              </div>
+                              <div
+                                className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                  checked ? 'bg-[#1877F2] border-[#1877F2] text-white' : 'border-slate-300'
+                                }`}
+                              >
+                                {checked && <Check className="w-2.5 h-2.5" />}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={toolSelectedThreadIds.length === 0}
+                        onClick={() => {
+                          const toolAttachment: ToolsChatAttachment =
+                            pendingToolDispatch.kind === 'video_call'
+                              ? {
+                                  kind: 'video_call',
+                                  platform: 'Inbox',
+                                  durationSec: pendingToolDispatch.durationSec,
+                                  meName: pendingToolDispatch.meName,
+                                  receiverName: pendingToolDispatch.receiverName,
+                                  topic: pendingToolDispatch.topic,
+                                  description: pendingToolDispatch.description,
+                                }
+                              : pendingToolDispatch.kind === 'video_edit'
+                                ? {
+                                    kind: 'video_edit',
+                                    durationSec: pendingToolDispatch.durationSec,
+                                    pictureVaultKey: pendingToolDispatch.pictureVaultKey,
+                                    description: pendingToolDispatch.description,
+                                  }
+                                : {
+                                    kind: 'audio',
+                                    platform: 'Messenger',
+                                    durationSec: pendingToolDispatch.durationSec,
+                                    customVoice: pendingToolDispatch.customVoice,
+                                    whatToSay: pendingToolDispatch.whatToSay,
+                                  };
+
+                          toolSelectedThreadIds.forEach((tid) => {
+                            addMetaInboxMessage(tid, 'page', '', undefined, toolAttachment);
+                          });
+                          const sentCount = toolSelectedThreadIds.length;
+                          consumeToolUsageAfterDispatch(pendingToolDispatch, sentCount);
+                          const firstTid = toolSelectedThreadIds[0];
+                          setPendingToolDispatchState(null);
+                          setToolSelectedThreadIds([]);
+                          reloadSuiteData();
+                          if (firstTid) setSelectedThreadId(firstTid);
+                          onTriggerNotification?.(
+                            'Meta Business Suite',
+                            `Sent to ${sentCount} Inbox thread(s). Script sent to Mail.`,
+                            'Meta Business'
+                          );
+                        }}
+                        className="w-full py-2.5 rounded-xl bg-[#1877F2] disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Send ({toolSelectedThreadIds.length})</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {inboxThreads.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center space-y-2.5">
@@ -3044,7 +3044,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                         {t.unreadCount > 0 && (
                           <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#1877F2] border-2 border-white" />
                         )}
-                        {t.tattooBot && (
+                        {(t.tattooBot || t.elonBot) && (
                           <span
                             className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
                               isThreadInActiveBurst(t, presenceNow) ? 'bg-emerald-500' : 'bg-slate-300'
@@ -3075,7 +3075,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                           </span>
                         </div>
                         <p className="text-[10px] text-[#1877F2] font-medium truncate">
-                          {t.tattooBot
+                          {t.tattooBot || t.elonBot
                             ? `${getThreadPresenceLabel(t, presenceNow) || 'Away'} · ${t.leadCountry}`
                             : `${t.leadCountry} · ${t.leadGender === 'male' ? 'Male' : 'Female'}`}
                         </p>
@@ -3088,15 +3088,17 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                             ? `${lastMsg.sender === 'page' ? 'You: ' : ''}${
                                 lastMsg.toolAttachment?.kind === 'audio'
                                   ? '🎤 Voice message'
-                                  : lastMsg.toolAttachment?.kind === 'video_edit'
-                                    ? '🎬 Video'
-                                    : lastMsg.text
-                                      ? lastMsg.mediaKeys && lastMsg.mediaKeys.length > 0
-                                        ? `📷 ${lastMsg.text}`
-                                        : lastMsg.text
-                                      : lastMsg.mediaKeys && lastMsg.mediaKeys.length > 1
-                                        ? `Sent ${lastMsg.mediaKeys.length} photos`
-                                        : 'Sent a photo'
+                                  : lastMsg.toolAttachment?.kind === 'video_call'
+                                    ? '📹 Video call'
+                                    : lastMsg.toolAttachment?.kind === 'video_edit'
+                                      ? '🎬 Video'
+                                      : lastMsg.text
+                                        ? lastMsg.mediaKeys && lastMsg.mediaKeys.length > 0
+                                          ? `📷 ${lastMsg.text}`
+                                          : lastMsg.text
+                                        : lastMsg.mediaKeys && lastMsg.mediaKeys.length > 1
+                                          ? `Sent ${lastMsg.mediaKeys.length} photos`
+                                          : 'Sent a photo'
                               }`
                             : 'No messages'}
                         </p>
