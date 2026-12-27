@@ -45,7 +45,28 @@ import {
   Ban,
 } from 'lucide-react';
 import { COUNTRY_PHONE_LIST, normalizePhoneDigits } from '../lib/phoneNumbers';
-import { getDevicePhoneNumbers } from '../lib/lifeProfile';
+import { getActiveDeviceSlotKey, getDevicePhoneNumbers } from '../lib/lifeProfile';
+import {
+  META_SUITE_STATE_EVENT,
+  MetaInboxThread,
+  addMetaInboxMessage,
+  flushPendingTattooReplies,
+  markMetaInboxThreadRead,
+  readElonWhatsappThreadsForDevice,
+} from '../lib/metaBusinessSuite';
+import {
+  TOOLS_STATE_EVENT,
+  ToolsChatAttachment,
+  ToolsPendingDispatch,
+  clearPendingToolDispatch,
+  consumeToolUsageAfterDispatch,
+  readPendingToolDispatch,
+} from '../lib/toolsCom';
+import {
+  ToolsVideoEditBubble,
+  ToolsWhatsAppAudioBubble,
+  ToolsWhatsAppVideoCallBubble,
+} from './ToolsMessageBubbles';
 import { deliverWhatsappVerificationSms } from '../lib/smsInbox';
 import { compressImageFileToDataUrl } from '../lib/facebookDb';
 import { getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from '../lib/time';
@@ -368,10 +389,21 @@ function VoiceNotePlayer({
   );
 }
 
-export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
+export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification }) => {
   const [activePhone, setActivePhone] = useState<string | null>(() => getActiveWaPhone());
   const [draft, setDraft] = useState<WhatsappOnboardingDraft>(() => readWaOnboardingDraft());
   const [me, setMe] = useState<WhatsappUser | null>(null);
+  const [elonThreads, setElonThreads] = useState<MetaInboxThread[]>(() =>
+    readElonWhatsappThreadsForDevice(getActiveDeviceSlotKey(), getActiveWaPhone())
+  );
+  const [activeElonThreadId, setActiveElonThreadId] = useState<string | null>(null);
+  const [elonComposerText, setElonComposerText] = useState('');
+  const elonEndRef = useRef<HTMLDivElement | null>(null);
+  const [pendingToolDispatch, setPendingToolDispatchState] = useState<ToolsPendingDispatch | null>(() => {
+    const p = readPendingToolDispatch();
+    return p?.platform === 'WhatsApp' ? p : null;
+  });
+  const [selectedToolTargetIds, setSelectedToolTargetIds] = useState<string[]>([]);
 
   // Legal modal during onboarding
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
@@ -884,10 +916,54 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
     setScreen('chat');
   };
 
+  useEffect(() => {
+    const refreshElon = () => {
+      const devId = getActiveDeviceSlotKey();
+      setElonThreads(readElonWhatsappThreadsForDevice(devId, activePhone));
+    };
+    const refreshToolDispatch = () => {
+      const p = readPendingToolDispatch();
+      setPendingToolDispatchState(p?.platform === 'WhatsApp' ? p : null);
+    };
+    flushPendingTattooReplies(Date.now(), getSimulatedTime());
+    refreshElon();
+    refreshToolDispatch();
+    window.addEventListener(META_SUITE_STATE_EVENT, refreshElon);
+    window.addEventListener(TOOLS_STATE_EVENT, refreshToolDispatch);
+    window.addEventListener('storage_inventory_updated', refreshElon);
+    const timer = setInterval(() => {
+      flushPendingTattooReplies(Date.now(), getSimulatedTime());
+      refreshElon();
+    }, 2000);
+    return () => {
+      window.removeEventListener(META_SUITE_STATE_EVENT, refreshElon);
+      window.removeEventListener(TOOLS_STATE_EVENT, refreshToolDispatch);
+      window.removeEventListener('storage_inventory_updated', refreshElon);
+      clearInterval(timer);
+    };
+  }, [activePhone]);
+
+  useEffect(() => {
+    if (activeElonThreadId) {
+      markMetaInboxThreadRead(activeElonThreadId);
+      setTimeout(() => {
+        elonEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    }
+  }, [activeElonThreadId, elonThreads]);
+
+  const activeElonThread = useMemo(
+    () => (activeElonThreadId ? elonThreads.find((t) => t.id === activeElonThreadId) || null : null),
+    [activeElonThreadId, elonThreads]
+  );
+
   const totalUnread = useMemo(() => {
-    if (!activePhone) return 0;
-    return chats.reduce((sum, c) => sum + (Number(c.unreadBy?.[activePhone]) || 0), 0);
-  }, [chats, activePhone]);
+    const waUnread = activePhone
+      ? chats.reduce((sum, c) => sum + (Number(c.unreadBy?.[activePhone]) || 0), 0)
+      : 0;
+    const elonUnread = elonThreads.reduce((sum, t) => sum + (Number(t.unreadCount) || 0), 0);
+    return waUnread + elonUnread;
+  }, [chats, activePhone, elonThreads]);
 
   const filteredCountries = useMemo(() => {
     const q = countrySearch.trim().toLowerCase();
@@ -1041,6 +1117,145 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
       setChatError('Microphone permission denied or unavailable.');
     }
   };
+
+  // =========================================================================
+  // MIGRATED ELON WHATSAPP BOT CONVERSATION (DEVICE-SCOPED, NO FIRESTORE)
+  // =========================================================================
+  if (activePhone && activeElonThread) {
+    const handoffIdx =
+      typeof activeElonThread.whatsappStartMessageIndex === 'number'
+        ? activeElonThread.whatsappStartMessageIndex
+        : -1;
+    const sendElonText = () => {
+      const txt = elonComposerText.trim();
+      if (!txt) return;
+      setElonComposerText('');
+      addMetaInboxMessage(activeElonThread.id, 'page', txt);
+      setElonThreads(readElonWhatsappThreadsForDevice(getActiveDeviceSlotKey(), activePhone));
+      setTimeout(() => {
+        elonEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    };
+
+    return (
+      <div className="h-full w-full bg-[#0b141a] text-[#e9edef] flex flex-col select-none relative">
+        <div className="pt-11 pb-2.5 px-2.5 bg-[#1f2c34] flex items-center gap-2.5 shrink-0 border-b border-white/5">
+          <button
+            type="button"
+            onClick={() => setActiveElonThreadId(null)}
+            className="p-1.5 rounded-full hover:bg-white/10 text-zinc-200 cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div
+            className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0"
+            style={{ background: activeElonThread.avatarBg || 'linear-gradient(135deg,#2563EB,#1D4ED8)' }}
+          >
+            {(activeElonThread.leadName || 'C').slice(0, 1).toUpperCase()}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[15px] font-semibold text-white truncate">{activeElonThread.leadName}</p>
+            <p className="text-[11px] text-[#8696a0] truncate">
+              {activeElonThread.whatsappDisplayPhone || activeElonThread.leadCountry || 'WhatsApp'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2 bg-[#0b141a]">
+          {activeElonThread.messages.map((m, idx) => {
+            const isMine = m.sender === 'page';
+            const timeStr = new Date(m.timestamp).toLocaleTimeString([], {
+              hour: 'numeric',
+              minute: '2-digit',
+            });
+            return (
+              <React.Fragment key={m.id}>
+                {handoffIdx >= 0 && idx === handoffIdx && (
+                  <div className="flex justify-center my-2">
+                    <span className="px-3 py-1 rounded-full bg-[#182229] text-[10.5px] text-[#8696a0] border border-white/5">
+                      Continued from Messenger • {activeElonThread.leadName}
+                    </span>
+                  </div>
+                )}
+                <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    className={`max-w-[82%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug shadow-sm ${
+                      isMine
+                        ? 'bg-[#005c4b] text-[#e9edef] rounded-tr-sm'
+                        : 'bg-[#202c33] text-[#e9edef] rounded-tl-sm'
+                    }`}
+                  >
+                    {m.toolAttachment?.kind === 'audio' ? (
+                      <ToolsWhatsAppAudioBubble
+                        durationSec={m.toolAttachment.durationSec}
+                        avatarUrl={me?.avatarDataUrl}
+                        darkText={false}
+                        timeLabel={timeStr}
+                        statusSlot={
+                          isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
+                        }
+                      />
+                    ) : m.toolAttachment?.kind === 'video_call' ? (
+                      <ToolsWhatsAppVideoCallBubble
+                        durationSec={m.toolAttachment.durationSec}
+                        timeLabel={timeStr}
+                        darkText={false}
+                        statusSlot={
+                          isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
+                        }
+                      />
+                    ) : m.toolAttachment?.kind === 'video_edit' ? (
+                      <ToolsVideoEditBubble
+                        pictureVaultKey={m.toolAttachment.pictureVaultKey}
+                        durationSec={m.toolAttachment.durationSec}
+                        timeLabel={timeStr}
+                        statusSlot={
+                          isMine ? <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" /> : undefined
+                        }
+                      />
+                    ) : (
+                      <>
+                        <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                        <div className="flex items-center justify-end gap-1 mt-1">
+                          <span className="text-[10px] text-white/60 tabular-nums">{timeStr}</span>
+                          {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </React.Fragment>
+            );
+          })}
+          <div ref={elonEndRef} />
+        </div>
+
+        <div className="px-2.5 pt-2 pb-7 bg-[#0b141a] flex items-center gap-2 shrink-0 border-t border-white/5">
+          <input
+            type="text"
+            value={elonComposerText}
+            onChange={(e) => setElonComposerText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendElonText();
+              }
+            }}
+            placeholder="Message"
+            className="flex-1 bg-[#2a3942] rounded-full px-4 py-2.5 text-[14px] text-white placeholder:text-[#8696a0] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={sendElonText}
+            disabled={!elonComposerText.trim()}
+            className="w-10 h-10 rounded-full bg-[#25d366] text-[#0b141a] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // =========================================================================
   // ONBOARDING FLOW
@@ -3791,6 +4006,16 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
     return info.title.toLowerCase().includes(q) || (c.lastMessageText || '').toLowerCase().includes(q);
   });
 
+  const visibleElonThreads = elonThreads.filter((t) => {
+    const q = chatSearch.trim().toLowerCase();
+    if (!q) return true;
+    const last = t.messages[t.messages.length - 1];
+    return (
+      t.leadName.toLowerCase().includes(q) ||
+      (last?.text || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="h-full w-full bg-[#0b141a] text-[#e9edef] flex flex-col select-none relative">
       <div className="pt-11 pb-2.5 px-4 flex items-center justify-between shrink-0 relative">
@@ -3859,13 +4084,65 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
 
       <div className="flex-1 overflow-y-auto px-2 pb-20">
         {tab === 'chats' ? (
-          visibleChats.length === 0 ? (
+          visibleChats.length === 0 && visibleElonThreads.length === 0 ? (
             <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center px-6">
               <p className="text-sm font-semibold text-zinc-300">No chats yet</p>
               <p className="text-xs text-[#8696a0] mt-1">Tap the green button below to message someone on WhatsApp.</p>
             </div>
           ) : (
             <div>
+              {visibleElonThreads.map((t) => {
+                const last = t.messages[t.messages.length - 1];
+                const lastPreview =
+                  last?.toolAttachment?.kind === 'video_call'
+                    ? 'Video call'
+                    : last?.toolAttachment?.kind === 'video_edit'
+                      ? 'Video'
+                      : last?.toolAttachment?.kind === 'audio'
+                        ? 'Audio'
+                        : last?.text || 'New message';
+                const unread = Number(t.unreadCount) || 0;
+                const sentByMe = last?.sender === 'page';
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      markMetaInboxThreadRead(t.id);
+                      setActiveElonThreadId(t.id);
+                    }}
+                    className="w-full px-2.5 py-2.5 flex items-center gap-3 hover:bg-white/5 rounded-xl text-left cursor-pointer"
+                  >
+                    <div
+                      className="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0"
+                      style={{ background: t.avatarBg || 'linear-gradient(135deg,#2563EB,#1D4ED8)' }}
+                    >
+                      {(t.leadName || 'C').slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[15.5px] font-semibold text-white truncate">{t.leadName}</p>
+                        <span className={`text-[11px] shrink-0 tabular-nums ${unread > 0 ? 'text-[#25d366] font-semibold' : 'text-[#8696a0]'}`}>
+                          {t.updatedAt
+                            ? new Date(t.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className="text-[13px] text-[#8696a0] truncate flex items-center gap-1">
+                          {sentByMe && <CheckCheck className="w-3.5 h-3.5 shrink-0 text-[#53bdeb]" />}
+                          <span className="truncate">{lastPreview}</span>
+                        </p>
+                        {unread > 0 && (
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#25d366] text-[#0b141a] text-[11px] font-bold flex items-center justify-center shrink-0">
+                            {unread}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
               {visibleChats.map((c) => {
                 const other = c.participants.find((p) => p !== activePhone) || activePhone;
                 const info = getContactDisplay(other);
@@ -4075,6 +4352,201 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = () => {
           );
         })}
       </div>
+      {/* Pending tools.com WhatsApp Contact Picker (Audio, Video Edit, Video Call) */}
+      {pendingToolDispatch && (() => {
+        const maxSelectable =
+          pendingToolDispatch.kind === 'video_call'
+            ? 1
+            : Math.max(1, pendingToolDispatch.maxContacts || 1);
+        const title =
+          pendingToolDispatch.kind === 'video_call'
+            ? 'Start WhatsApp Video Call'
+            : pendingToolDispatch.kind === 'video_edit'
+              ? 'Send WhatsApp Video'
+              : 'Send WhatsApp Audio';
+
+        const candidates = [
+          ...elonThreads.map((t) => ({
+            targetId: `elon:${t.id}`,
+            name: t.leadName,
+            subtitle: t.whatsappDisplayPhone || t.leadCountry || 'WhatsApp',
+            avatarBg: t.avatarBg || 'linear-gradient(135deg,#2563EB,#1D4ED8)',
+            avatarUrl: null as string | null,
+          })),
+          ...chats.map((c) => {
+            const other = c.participants.find((p) => p !== activePhone) || activePhone;
+            const info = getContactDisplay(other);
+            return {
+              targetId: `wa:${other}`,
+              name: info.title,
+              subtitle: info.subtitle,
+              avatarBg: 'linear-gradient(135deg,#10B981,#059669)',
+              avatarUrl: info.avatar || null,
+            };
+          }),
+        ];
+
+        return (
+          <div className="absolute inset-0 z-[70] bg-black/80 flex flex-col pt-12">
+            <div className="flex-1 bg-[#111b21] rounded-t-3xl flex flex-col overflow-hidden">
+              <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-bold text-white">{title}</p>
+                  <p className="text-[11px] text-[#8696a0]">
+                    Select up to {maxSelectable} contact{maxSelectable > 1 ? 's' : ''} ({selectedToolTargetIds.length}/{maxSelectable})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearPendingToolDispatch();
+                    setPendingToolDispatchState(null);
+                    setSelectedToolTargetIds([]);
+                  }}
+                  className="text-xs font-semibold text-rose-400 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+                {candidates.length === 0 ? (
+                  <p className="text-xs text-[#8696a0] text-center py-12">No WhatsApp chats available yet.</p>
+                ) : (
+                  candidates.map((cand) => {
+                    const selected = selectedToolTargetIds.includes(cand.targetId);
+                    const atCap = !selected && selectedToolTargetIds.length >= maxSelectable;
+                    return (
+                      <button
+                        key={cand.targetId}
+                        type="button"
+                        disabled={atCap}
+                        onClick={() =>
+                          setSelectedToolTargetIds((prev) => {
+                            if (prev.includes(cand.targetId)) {
+                              return prev.filter((id) => id !== cand.targetId);
+                            }
+                            if (prev.length >= maxSelectable) return prev;
+                            return [...prev, cand.targetId];
+                          })
+                        }
+                        className={`w-full p-2.5 rounded-xl flex items-center justify-between gap-3 text-left ${
+                          selected
+                            ? 'bg-[#25d366]/15 cursor-pointer'
+                            : atCap
+                              ? 'opacity-45 cursor-not-allowed'
+                              : 'hover:bg-white/5 cursor-pointer'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {cand.avatarUrl ? (
+                            <WaAvatar photoUrl={cand.avatarUrl} label={cand.name} size="md" />
+                          ) : (
+                            <div
+                              className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0"
+                              style={{ background: cand.avatarBg }}
+                            >
+                              {(cand.name || 'C').slice(0, 1).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-white truncate">{cand.name}</p>
+                            <p className="text-[11px] text-[#8696a0] truncate">{cand.subtitle}</p>
+                          </div>
+                        </div>
+                        <div
+                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                            selected ? 'bg-[#25d366] border-[#25d366] text-[#0b141a]' : 'border-zinc-500'
+                          }`}
+                        >
+                          {selected && <Check className="w-3 h-3" />}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="p-4 pb-8 border-t border-white/10">
+                <button
+                  type="button"
+                  disabled={selectedToolTargetIds.length === 0}
+                  onClick={() => {
+                    const toolAttachment: ToolsChatAttachment =
+                      pendingToolDispatch.kind === 'video_call'
+                        ? {
+                            kind: 'video_call',
+                            platform: 'WhatsApp',
+                            durationSec: pendingToolDispatch.durationSec,
+                            meName: pendingToolDispatch.meName,
+                            receiverName: pendingToolDispatch.receiverName,
+                            topic: pendingToolDispatch.topic,
+                            description: pendingToolDispatch.description,
+                          }
+                        : pendingToolDispatch.kind === 'video_edit'
+                          ? {
+                              kind: 'video_edit',
+                              durationSec: pendingToolDispatch.durationSec,
+                              pictureVaultKey: pendingToolDispatch.pictureVaultKey,
+                              description: pendingToolDispatch.description,
+                            }
+                          : {
+                              kind: 'audio',
+                              platform: 'WhatsApp',
+                              durationSec: pendingToolDispatch.durationSec,
+                              customVoice: pendingToolDispatch.customVoice,
+                              whatToSay: pendingToolDispatch.whatToSay,
+                            };
+
+                    let firstElonId: string | null = null;
+                    let firstWaPeer: string | null = null;
+                    selectedToolTargetIds.forEach((tid) => {
+                      if (tid.startsWith('elon:')) {
+                        const rawId = tid.slice('elon:'.length);
+                        addMetaInboxMessage(rawId, 'page', '', undefined, toolAttachment);
+                        if (!firstElonId) firstElonId = rawId;
+                      } else if (tid.startsWith('wa:')) {
+                        const peer = tid.slice('wa:'.length);
+                        const summary =
+                          toolAttachment.kind === 'video_call'
+                            ? `[Video call • ${Math.max(1, Math.round(toolAttachment.durationSec))}s] ${toolAttachment.topic || ''}`.trim()
+                            : toolAttachment.kind === 'video_edit'
+                              ? `[Video • ${Math.max(1, Math.round(toolAttachment.durationSec))}s]`
+                              : `[Voice message • ${Math.max(1, Math.round(toolAttachment.durationSec))}s]`;
+                        void sendWaMessage({
+                          senderPhone: activePhone,
+                          recipientPhone: peer,
+                          text: summary,
+                        });
+                        if (!firstWaPeer) firstWaPeer = peer;
+                      }
+                    });
+
+                    const sentCount = selectedToolTargetIds.length;
+                    consumeToolUsageAfterDispatch(pendingToolDispatch, sentCount);
+                    setPendingToolDispatchState(null);
+                    setSelectedToolTargetIds([]);
+                    setElonThreads(readElonWhatsappThreadsForDevice(getActiveDeviceSlotKey(), activePhone));
+                    if (firstElonId) {
+                      setActiveElonThreadId(firstElonId);
+                    } else if (firstWaPeer) {
+                      openChatWith(firstWaPeer);
+                    }
+                    onTriggerNotification?.(
+                      'WhatsApp',
+                      `Sent to ${sentCount} contact(s). Script sent to Mail.`
+                    );
+                  }}
+                  className="w-full py-3 rounded-2xl bg-[#25d366] disabled:opacity-40 text-[#0b141a] text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Send to {selectedToolTargetIds.length || 0} Contact(s)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

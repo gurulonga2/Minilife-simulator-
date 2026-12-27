@@ -397,7 +397,7 @@ export function zeroAllBalancesForNewAccount(): void {
   window.dispatchEvent(new Event('btcgo_external_update'));
 }
 
-function getActiveDeviceSlotKey(): string {
+export function getActiveDeviceSlotKey(): string {
   try {
     const raw = localStorage.getItem('storage_inventory');
     if (raw) {
@@ -1063,6 +1063,134 @@ export function deleteSecondaryDevicePhone(): void {
     scheduleSyncProfileToFirebase(600);
   }
   window.dispatchEvent(new Event(PHONE_NUMBERS_UPDATED_EVENT));
+}
+
+export function normalizePhoneNumber(input: string, defaultCountryCode = '1'): string {
+  // Strip everything except digits (spaces, dashes, parentheses, +, etc.)
+  let digits = String(input || '').replace(/\D/g, '');
+  if (digits.length === 10 && defaultCountryCode) {
+    const cleanCc = String(defaultCountryCode).replace(/\D/g, '');
+    digits = cleanCc + digits;
+  }
+  return digits;
+}
+
+export interface MatchedOwnedDevice {
+  id: string;
+  whatsappNumber: string;
+  displayPhone: string;
+  countryName: string | null;
+}
+
+const SECONDARY_COUNTRY_DIAL_MAP: Record<string, string> = {
+  'united states': '1',
+  usa: '1',
+  us: '1',
+  canada: '1',
+  'united kingdom': '44',
+  uk: '44',
+  nigeria: '234',
+  germany: '49',
+  france: '33',
+  australia: '61',
+  india: '91',
+  brazil: '55',
+  mexico: '52',
+  'south africa': '27',
+  ghana: '233',
+  kenya: '254',
+  italy: '39',
+  spain: '34',
+  netherlands: '31',
+  japan: '81',
+  china: '86',
+  uae: '971',
+  'united arab emirates': '971',
+  ireland: '353',
+  sweden: '46',
+  norway: '47',
+  switzerland: '41',
+  singapore: '65',
+  philippines: '63',
+};
+
+function getDialDigitsForCountry(countryName?: string | null, fallback = '1'): string {
+  if (!countryName) return fallback;
+  return SECONDARY_COUNTRY_DIAL_MAP[countryName.trim().toLowerCase()] || fallback;
+}
+
+export function findDeviceByWhatsApp(
+  rawNumber: string,
+  defaultCountryCode = '1'
+): MatchedOwnedDevice | null {
+  const cc = String(defaultCountryCode || '1').replace(/\D/g, '') || '1';
+  const target = normalizePhoneNumber(rawNumber, cc);
+  if (target.length < 7) return null;
+
+  const active = readActiveLifeProfile();
+  const activeDevKey = getActiveDeviceSlotKey();
+
+  // 1. Check permanent primary phone (Nigerian number shared across owned devices)
+  let primary = '';
+  try {
+    primary = active?.primaryPhoneNumber || localStorage.getItem('device_primary_phone_v1') || '';
+  } catch {
+    primary = active?.primaryPhoneNumber || '';
+  }
+  if (primary) {
+    const primaryNorm = normalizePhoneNumber(primary, '234');
+    const primaryNormDefault = normalizePhoneNumber(primary, cc);
+    if (primaryNorm === target || primaryNormDefault === target) {
+      return {
+        id: activeDevKey,
+        whatsappNumber: primaryNorm,
+        displayPhone: primary,
+        countryName: 'Nigeria',
+      };
+    }
+  }
+
+  // 2. Check all per-device secondary numbers registered on the active profile
+  const byDevMap = active?.secondaryPhonesByDevice || {};
+  for (const [devId, entry] of Object.entries(byDevMap)) {
+    if (!entry?.number) continue;
+    const entryCc = getDialDigitsForCountry(entry.countryName, cc);
+    const entryNorm = normalizePhoneNumber(entry.number, entryCc);
+    const entryRawDigits = entry.number.replace(/\D/g, '');
+    if (entryNorm === target || (entryRawDigits.length >= 7 && entryRawDigits === target)) {
+      return {
+        id: devId,
+        whatsappNumber: entryNorm,
+        displayPhone: entry.number,
+        countryName: entry.countryName || null,
+      };
+    }
+  }
+
+  // 3. Fallback scan of all localStorage secondary slots across devices
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('device_secondary_phone_v2_')) continue;
+      const devId = k.slice('device_secondary_phone_v2_'.length);
+      const val = localStorage.getItem(k);
+      if (!val) continue;
+      const valNorm = normalizePhoneNumber(val, cc);
+      const valDigits = val.replace(/\D/g, '');
+      if (valNorm === target || (valDigits.length >= 7 && valDigits === target)) {
+        return {
+          id: devId,
+          whatsappNumber: valNorm,
+          displayPhone: val,
+          countryName: byDevMap[devId]?.countryName || null,
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
 }
 
 export function setProfileHotelLodging(hotelName: string | null): void {

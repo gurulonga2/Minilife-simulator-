@@ -550,7 +550,7 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
       receiverName: vcReceiverName.trim(),
       topic: vcTopic.trim(),
       description: vcDescription.trim(),
-      maxContacts: Math.max(1, activeVcUse.remainingCount || 1),
+      maxContacts: 1,
       createdAt: getSimulatedTime(),
     });
     setActiveVcUse(null);

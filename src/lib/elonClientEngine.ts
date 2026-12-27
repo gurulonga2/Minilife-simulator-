@@ -1,6 +1,9 @@
 import { ToolsChatAttachment, matchToolsWebsiteInText } from './toolsCom';
 import { POLYNATIONAL_SWIFT_TERMINAL } from './tattooClientEngine';
 import { getConstantBtcgoAddress } from './buyBtc';
+import { findDeviceByWhatsApp, normalizePhoneNumber } from './lifeProfile';
+
+export { normalizePhoneNumber };
 
 export type ElonPersonality = 'eager' | 'curious' | 'hype' | 'playful' | 'hesitant';
 export type ElonResponseStyle = 'instant' | 'casual' | 'busy' | 'unpredictable';
@@ -59,6 +62,10 @@ export interface ElonBotState {
   whatsappWarnCount: number;
   whatsappHandoffCompleted: boolean;
   whatsappPhone?: string;
+  channel?: 'messenger' | 'whatsapp';
+  deviceId?: string;
+  whatsappNumber?: string;
+  stage11AudioAttempted?: boolean;
   websiteTier?: 'expert' | 'common';
   websiteUrl?: string;
   refundWindow?: string;
@@ -121,7 +128,9 @@ export interface ElonEngineResult {
     matched: boolean;
   };
   whatsappHandoff?: {
+    deviceId: string;
     phoneNumber: string;
+    displayPhone: string;
   };
 }
 
@@ -361,9 +370,22 @@ export function parseElonAmountUsd(text: string): number | null {
   return null;
 }
 
-function parsePhoneNumberWithDialCode(text: string): string | null {
-  const m = text.match(/(\+\d{1,3}[\s-]?\d[\d\s-]{6,14})/);
-  return m ? m[1].trim() : null;
+function extractPhoneCandidate(text: string): string | null {
+  const re = /\+?\d[\d\s().-]{6,20}\d/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const raw = m[0];
+    const idx = m.index;
+    if (idx > 0 && /[$A-Za-z0-9]/.test(text[idx - 1])) continue;
+    const afterIdx = idx + raw.length;
+    if (afterIdx < text.length && /[A-Za-z0-9]/.test(text[afterIdx])) continue;
+    const trimmed = raw.trim();
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length >= 7 && digits.length <= 15) {
+      return trimmed;
+    }
+  }
+  return null;
 }
 
 function parseReservationSlip(text: string): { ok: boolean; reservationId?: string; missing: string[] } {
@@ -625,6 +647,10 @@ export function processElonClientTurn(params: {
   nowRealMs?: number;
   nowSimMs?: number;
   isDoubleTextWhileAway?: boolean;
+  resolveDeviceByWhatsApp?: (
+    rawPhone: string,
+    defaultCountryCode: string
+  ) => { id: string; whatsappNumber: string; displayPhone: string } | null;
 }): ElonEngineResult {
   const nowReal = params.nowRealMs ?? Date.now();
   const nowSim = params.nowSimMs ?? Date.now();
@@ -793,6 +819,56 @@ export function processElonClientTurn(params: {
 
   if (att?.kind === 'audio') {
     next.audioSent = true;
+    // Stage 11 Audio Persuasion: attempt to flip a locked preferredMethod ('btc' or 'bank')
+    if (next.stage === 11 && (next.preferredMethod === 'btc' || next.preferredMethod === 'bank')) {
+      next.stage11AudioAttempted = true;
+      const personalityBonus =
+        next.personality === 'eager'
+          ? 0.14
+          : next.personality === 'hype'
+            ? 0.12
+            : next.personality === 'playful'
+              ? 0.04
+              : next.personality === 'curious'
+                ? -0.08
+                : -0.14;
+      const trustBonus = (next.trust - 50) * 0.004;
+      const successChance = Math.max(0.15, Math.min(0.9, 0.58 + personalityBonus + trustBonus));
+
+      const scriptLow = `${att.whatToSay || ''} ${rawText}`.toLowerCase();
+      const pushesBtc = BTC_RE.test(scriptLow);
+      const pushesBank = BANK_RE.test(scriptLow);
+      const originalMethod = next.preferredMethod;
+      const targetMethod: ElonPaymentMethod =
+        pushesBtc && !pushesBank
+          ? 'btc'
+          : pushesBank && !pushesBtc
+            ? 'bank'
+            : 'either';
+
+      if (Math.random() < successChance) {
+        next.preferredMethod = targetMethod;
+        next.wrongMethodPushCount = 0;
+        next.trust = clampTrust(next.trust + 6);
+        const agreedLabel =
+          targetMethod === 'btc'
+            ? 'Bitcoin (BTCgo)'
+            : targetMethod === 'bank'
+              ? 'Polynational bank transfer'
+              : 'whichever method works best for you';
+        return respond(
+          `Okay, hearing your voice explaining that actually convinced me — I’m fine paying with ${agreedLabel} instead. Go ahead and drop the exact payment details so I can send it.`,
+          true
+        );
+      }
+
+      const insistLabel =
+        originalMethod === 'btc' ? 'Bitcoin (BTCgo)' : 'Polynational bank transfer';
+      return respond(
+        `I listened to your voice message and appreciate you breaking it down, but I’m honestly still sticking with ${insistLabel}. Please send those exact details so we can wrap this up.`,
+        true
+      );
+    }
     if (next.awaitingAudioForSwitch) {
       next.awaitingAudioForSwitch = false;
       next.trust = clampTrust(next.trust + 10);
@@ -837,35 +913,57 @@ export function processElonClientTurn(params: {
     );
   }
 
-  // Stage 5+ WhatsApp Cloud Handoff phone validation
+  // Stage 5+ WhatsApp Cloud Handoff phone normalization & multi-device routing
+  const phoneCandidate =
+    next.whatsappUnlocked && !next.whatsappHandoffCompleted
+      ? extractPhoneCandidate(rawText)
+      : null;
   if (
     next.whatsappUnlocked &&
     !next.whatsappHandoffCompleted &&
-    (WHATSAPP_PUSH_RE.test(low) || parsePhoneNumberWithDialCode(rawText))
+    (WHATSAPP_PUSH_RE.test(low) || Boolean(phoneCandidate))
   ) {
-    const phone = parsePhoneNumberWithDialCode(rawText);
-    if (!phone) {
+    const expectedDial = getExpectedDialCode(next.targetCountry);
+    const expectedDialDigits = expectedDial.replace(/\D/g, '') || '1';
+    if (!phoneCandidate) {
       return respond(
-        `Sure, we can continue on WhatsApp! Drop the official number with country code (${getExpectedDialCode(next.targetCountry)}) so I can verify and message you there.`,
+        `Sure, we can continue on WhatsApp! Drop the official number with country code (${expectedDial}) so I can verify and message you there.`,
         true
       );
     }
-    const expectedDial = getExpectedDialCode(next.targetCountry);
-    const digitsPrefix = phone.replace(/\s+/g, '');
-    if (!digitsPrefix.startsWith(expectedDial)) {
+    const normalizedInput = normalizePhoneNumber(phoneCandidate, expectedDialDigits);
+    if (!normalizedInput.startsWith(expectedDialDigits)) {
       return addStrikeAndMaybeExit(
         15,
         15,
         `Wait, that country code doesn’t match ${next.targetCountry} (${expectedDial}). Why is it from a different country?`
       );
     }
+    const lookup = params.resolveDeviceByWhatsApp || findDeviceByWhatsApp;
+    const matchedDevice = lookup(phoneCandidate, expectedDialDigits);
+    if (!matchedDevice) {
+      return addStrikeAndMaybeExit(
+        10,
+        15,
+        `I just tried reaching ${phoneCandidate} on WhatsApp and couldn’t find or reach that number. Please double-check the exact WhatsApp number registered on your device.`
+      );
+    }
     next.whatsappHandoffCompleted = true;
-    next.whatsappPhone = phone;
+    next.whatsappPhone = matchedDevice.displayPhone;
+    next.channel = 'whatsapp';
+    next.deviceId = matchedDevice.id;
+    next.whatsappNumber = matchedDevice.whatsappNumber;
     next.trust = clampTrust(next.trust + 6);
     return respond(
-      `Got it — saved ${phone}! I’ll message you right over on WhatsApp to continue my Tesla reservation smoothly.`,
+      `Got it — saved ${matchedDevice.displayPhone}! I’ll message you right over on WhatsApp to continue my Tesla reservation smoothly.`,
       true,
-      { whatsappHandoff: { phoneNumber: phone } }
+      {
+        whatsappHandoff: {
+          deviceId: matchedDevice.id,
+          phoneNumber: matchedDevice.whatsappNumber,
+          displayPhone: matchedDevice.displayPhone,
+        },
+      }
     );
   }
 

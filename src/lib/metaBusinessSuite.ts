@@ -34,6 +34,7 @@ import {
   spawnElonBotState,
 } from './elonClientEngine';
 import { creditBtcgoDepositUsd } from './buyBtc';
+import { normalizePhoneNumber } from './lifeProfile';
 import {
   CloudAdThread,
   appendCloudThreadReply,
@@ -182,6 +183,12 @@ export interface MetaInboxThread {
   cloudThreadId?: string;
   cloudAdId?: string;
   viewerAccountId?: string;
+  channel?: 'messenger' | 'whatsapp';
+  deviceId?: string;
+  whatsappNumber?: string;
+  whatsappDisplayPhone?: string;
+  whatsappStartedAt?: number;
+  whatsappStartMessageIndex?: number;
 }
 
 // =========================================================================
@@ -774,14 +781,17 @@ function syncMetaInboxThreadsToMessenger(metaThreads: MetaInboxThread[]): void {
       const idx = nextMessenger.findIndex(
         (t) => t.accountId === mt.accountId && t.peerId === mt.id
       );
-      const subtitle = `Ad Inquiry • ${mt.leadCountry || 'Sponsored Ad'}`;
+      const subtitle =
+        mt.channel === 'whatsapp'
+          ? 'Continued on WhatsApp'
+          : `Ad Inquiry • ${mt.leadCountry || 'Sponsored Ad'}`;
 
       if (idx >= 0) {
         nextMessenger[idx] = {
           ...nextMessenger[idx],
           peerName: mt.leadName,
           peerAvatarBg: mt.avatarBg || nextMessenger[idx].peerAvatarBg,
-          peerSubtitle: nextMessenger[idx].peerSubtitle || subtitle,
+          peerSubtitle: mt.channel === 'whatsapp' ? 'Continued on WhatsApp' : nextMessenger[idx].peerSubtitle || subtitle,
           unreadCount: mt.unreadCount || 0,
           updatedAt: mt.updatedAt,
           messages: mappedMessages,
@@ -823,6 +833,23 @@ export function writeAllMetaInboxThreads(threads: MetaInboxThread[]): void {
 export function readMetaInboxForAccount(accountId: string): MetaInboxThread[] {
   return readAllMetaInboxThreads()
     .filter((t) => t.accountId === accountId)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function readElonWhatsappThreadsForDevice(
+  activeDeviceId: string,
+  activeWaPhoneDigits?: string | null
+): MetaInboxThread[] {
+  const normActivePhone = activeWaPhoneDigits ? normalizePhoneNumber(activeWaPhoneDigits) : '';
+  return readAllMetaInboxThreads()
+    .filter((t) => {
+      if (t.channel !== 'whatsapp' || !t.elonBot) return false;
+      if (t.deviceId && activeDeviceId && t.deviceId === activeDeviceId) return true;
+      if (normActivePhone && t.whatsappNumber) {
+        return normalizePhoneNumber(t.whatsappNumber) === normActivePhone;
+      }
+      return false;
+    })
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -917,6 +944,16 @@ export function addMetaInboxMessage(
         ...updated,
         elonBot: res.nextState,
         burstActive: res.isBurstReply,
+        ...(res.whatsappHandoff
+          ? {
+              channel: 'whatsapp' as const,
+              deviceId: res.whatsappHandoff.deviceId,
+              whatsappNumber: res.whatsappHandoff.phoneNumber,
+              whatsappDisplayPhone: res.whatsappHandoff.displayPhone,
+              whatsappStartedAt: nowSim,
+              whatsappStartMessageIndex: updated.messages.length,
+            }
+          : {}),
         ...(res.replyText
           ? {
               replyAt: nowReal + res.delayRealMs,
