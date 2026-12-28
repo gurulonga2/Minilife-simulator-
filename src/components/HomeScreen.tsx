@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  Video, Calendar, Sun, Camera, Mail, FileText, CheckSquare, Clock, Tv2, Rocket, Play, Compass, Heart, Wallet, Settings, Phone, MessageSquare, Music, Star, X, ShieldCheck, Award, Car, Warehouse, FolderOpen, User, Utensils, Refrigerator
+  Video, Calendar, Sun, Camera, Mail, FileText, CheckSquare, Clock, Tv2, Rocket, Play, Compass, Heart, Wallet, Settings, Phone, MessageSquare, Music, Star, X, ShieldCheck, Award, Car, Warehouse, FolderOpen, User, Utensils, Refrigerator, Briefcase
 } from 'lucide-react';
 import { AppConfig, AppStoreItem, CalendarEvent } from '../types';
 import { WidgetClock } from './WidgetClock';
@@ -68,6 +68,7 @@ const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?
   refrigerator: { name: 'Refrigerator', iconType: 'refrigerator' },
   kash: { name: 'KASH', iconType: 'kash' },
   havenstone: { name: 'Havenstone', iconType: 'havenstone' },
+  jobs: { name: 'Jobs', iconType: 'jobs' },
 };
 
 export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
@@ -726,6 +727,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
             <span className="text-white font-black text-[22px] tracking-tighter leading-none">K</span>
             <span className="text-[6px] font-black tracking-[0.22em] text-amber-200 uppercase mt-0.5 leading-none">
               KASH
+            </span>
+          </div>
+        );
+      case 'jobs':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-emerald-400 via-emerald-600 to-teal-800 border border-emerald-200/30 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
+            <Briefcase className="w-6.5 h-6.5 text-white" strokeWidth={2.2} />
+            <span className="text-[6px] font-black tracking-[0.18em] text-emerald-100 uppercase mt-0.5 leading-none">
+              JOBS
             </span>
           </div>
         );

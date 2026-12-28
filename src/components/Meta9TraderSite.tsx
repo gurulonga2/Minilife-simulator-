@@ -126,43 +126,51 @@ export const Meta9TraderSite: React.FC<Meta9TraderSiteProps> = ({
     }, 3500);
   }, []);
 
+  // Stable refs so parent re-renders never reset our live market intervals
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const onTriggerNotificationRef = useRef(onTriggerNotification);
+  onTriggerNotificationRef.current = onTriggerNotification;
+  const addLogRef = useRef(addLog);
+  addLogRef.current = addLog;
+
   const copyText = (id: string, val: string) => {
     navigator.clipboard?.writeText(val).catch(() => {});
     setCopiedId(id);
     window.setTimeout(() => setCopiedId((p) => (p === id ? null : p)), 1500);
   };
 
-  // Candle history per symbol + timeframe
-  const candlesRef = useRef<Record<string, M9Candle[]>>({});
+  // Immutable candle history per symbol + timeframe (guarantees SVG re-renders every tick)
+  const buildInitialCandlesMap = (): Record<string, M9Candle[]> => {
+    const map: Record<string, M9Candle[]> = {};
+    M9_SYMBOLS.forEach((s) => {
+      TIMEFRAMES.forEach((tf) => {
+        map[`${s.symbol}_${tf}`] = generateInitialCandles(s.symbol, tf, 72);
+      });
+    });
+    return map;
+  };
+
+  const [candlesMap, setCandlesMap] = useState<Record<string, M9Candle[]>>(buildInitialCandlesMap);
+  const candlesMapRef = useRef<Record<string, M9Candle[]>>(candlesMap);
+  candlesMapRef.current = candlesMap;
+  const tickCountRef = useRef(0);
+
   const getOrInitCandles = useCallback((sym: M9Symbol, tf: M9Timeframe): M9Candle[] => {
     const key = `${sym}_${tf}`;
-    if (!candlesRef.current[key]) {
-      candlesRef.current[key] = generateInitialCandles(sym, tf, 72);
-    }
-    return candlesRef.current[key];
+    return candlesMapRef.current[key] || generateInitialCandles(sym, tf, 72);
   }, []);
 
   const [quotes, setQuotes] = useState<Record<M9Symbol, { bid: number; ask: number; spreadPips: number }>>(() => {
     const init: any = {};
     M9_SYMBOLS.forEach((s) => {
-      const cs = getOrInitCandles(s.symbol, 'M5');
-      const last = cs[cs.length - 1]?.c ?? s.basePrice;
+      const cs = candlesMapRef.current[`${s.symbol}_M5`];
+      const last = cs?.[cs.length - 1]?.c ?? s.basePrice;
       init[s.symbol] = getQuotesForBid(s.symbol, last);
     });
     return init;
   });
 
-  // Ensure H1 candles exist for silent engine evaluation
-  useEffect(() => {
-    M9_SYMBOLS.forEach((s) => {
-      getOrInitCandles(s.symbol, 'H1');
-      getOrInitCandles(s.symbol, 'M15');
-      getOrInitCandles(s.symbol, 'M5');
-      getOrInitCandles(s.symbol, 'M1');
-    });
-  }, [getOrInitCandles]);
-
-  const [, setTickCounter] = useState(0);
   const storeRef = useRef<M9Store>(store);
   storeRef.current = store;
 
@@ -185,9 +193,9 @@ export const Meta9TraderSite: React.FC<Meta9TraderSiteProps> = ({
       if (res.verified) {
         setStore(res.store);
         setDepositStatusMsg(null);
-        showToast(res.message || 'Deposit confirmed!');
-        onTriggerNotification?.('Meta9.0trader', res.message || 'Deposit confirmed.');
-        addLog?.(`Meta9.0trader: ${res.message || 'Deposit verified'}`);
+        showToastRef.current(res.message || 'Deposit confirmed!');
+        onTriggerNotificationRef.current?.('Meta9.0trader', res.message || 'Deposit confirmed.');
+        addLogRef.current?.(`Meta9.0trader: ${res.message || 'Deposit verified'}`);
       }
     };
     verify();
@@ -199,18 +207,22 @@ export const Meta9TraderSite: React.FC<Meta9TraderSiteProps> = ({
       window.removeEventListener('polynational_external_update', verify);
       window.removeEventListener('btcgo_external_update', verify);
     };
-  }, [store.depositSession, showToast, onTriggerNotification, addLog]);
+  }, [Boolean(store.depositSession)]);
 
-  // Live Market Tick Engine (updates candles, fakeout wicks, news spikes, SL/TP & Stop-Out!)
+  // Continuous 24/7 Live Market Tick Engine (every 800ms, including weekends/Sundays)
+  // Always produces brand-new immutable candle arrays & candle objects so chart, price line,
+  // Quotes tab, and floating P/L re-render smoothly on every single tick.
   useEffect(() => {
     const tick = window.setInterval(() => {
+      tickCountRef.current += 1;
+      const tickNo = tickCountRef.current;
       const curStore = storeRef.current;
       const acct = getActiveAccount(curStore);
-      const nextQuotes: any = {};
+      const nextQuotes: Record<M9Symbol, { bid: number; ask: number; spreadPips: number }> = {} as any;
       const nowSim = getSimulatedTime();
 
-      // Occasional news spike (~1.2% per tick across all symbols)
-      const fireNews = Math.random() < 0.012;
+      // Occasional news spike (~1.0% per tick across all symbols)
+      const fireNews = Math.random() < 0.01;
       let newsSymbol: M9Symbol | null = null;
       let newsDir: 1 | -1 = 1;
       if (fireNews) {
@@ -223,15 +235,18 @@ export const Meta9TraderSite: React.FC<Meta9TraderSiteProps> = ({
           `Red-folder News Shock — ${newsSymbol} rapid swing`,
         ];
         const title = newsTitles[Math.floor(Math.random() * newsTitles.length)];
-        showToast(`NEWS: ${title}`, 'news');
-        onTriggerNotification?.('Meta9.0trader News', title);
-        addLog?.(`Meta9.0trader News: ${title}`);
+        showToastRef.current(`NEWS: ${title}`, 'news');
+        onTriggerNotificationRef.current?.('Meta9.0trader News', title);
+        addLogRef.current?.(`Meta9.0trader News: ${title}`);
       }
+
+      const prevMap = candlesMapRef.current;
+      const nextMap: Record<string, M9Candle[]> = {};
 
       M9_SYMBOLS.forEach((spec) => {
         const sym = spec.symbol;
-        const m5 = getOrInitCandles(sym, 'M5');
-        let lastBid = m5[m5.length - 1]?.c ?? spec.basePrice;
+        const m5Prev = prevMap[`${sym}_M5`] || generateInitialCandles(sym, 'M5', 72);
+        const lastBid = m5Prev[m5Prev.length - 1]?.c ?? spec.basePrice;
 
         // Subtle bias from any open position's hidden edge score (silent!)
         const openForSym = curStore.positions.filter(
@@ -242,10 +257,8 @@ export const Meta9TraderSite: React.FC<Meta9TraderSiteProps> = ({
           const p = openForSym[0];
           const desiredDir = p.side === 'BUY' ? 1 : -1;
           if (p.edgeDisabled) {
-            // Disabled edge nudges harshly against player
             bias = -desiredDir * 0.55;
           } else {
-            // Map 0.30..0.85 edge to small tick drift
             bias = desiredDir * (p.edgeScore - 0.5) * 0.7;
           }
         }
@@ -253,68 +266,85 @@ export const Meta9TraderSite: React.FC<Meta9TraderSiteProps> = ({
         const isNewsTarget = newsSymbol === sym;
         const fakeoutWick = Math.random() < 0.08;
         const vol = spec.baseVolPips * spec.pipSize;
+        // Guarantee visible movement on every tick (avoid dead zero deltas)
+        const dirNoise = Math.random() - 0.5;
         const rawDelta = isNewsTarget
           ? newsDir * vol * (3.2 + Math.random() * 2.5)
-          : (Math.random() - 0.5 + bias * 0.28) * vol * 0.65;
+          : (dirNoise + bias * 0.28) * vol * 0.85;
+        const ensuredDelta =
+          Math.abs(rawDelta) < spec.pipSize * 0.4
+            ? (rawDelta >= 0 ? 1 : -1) * spec.pipSize * (0.5 + Math.random() * 0.9)
+            : rawDelta;
 
-        let newBid = Math.max(spec.pipSize * 10, lastBid + rawDelta);
-        newBid = Number(newBid.toFixed(spec.digits));
+        const newBid = Number(Math.max(spec.pipSize * 10, lastBid + ensuredDelta).toFixed(spec.digits));
 
-        // Update all timeframes for this symbol
+        // Update all timeframes immutably & spawn a new candle every few ticks so chart scrolls left
         TIMEFRAMES.forEach((tf) => {
-          const list = getOrInitCandles(sym, tf);
-          const last = list[list.length - 1];
+          const key = `${sym}_${tf}`;
+          const prevList = prevMap[key] || generateInitialCandles(sym, tf, 72);
+          const last = prevList[prevList.length - 1];
           const tfMult = tf === 'M1' ? 0.55 : tf === 'M5' ? 1 : tf === 'M15' ? 1.45 : 2.1;
           const wickBoost = fakeoutWick && (tf === 'M1' || tf === 'M5') ? vol * tfMult * 1.4 : 0;
 
-          if (Math.random() < (tf === 'M1' ? 0.22 : tf === 'M5' ? 0.1 : tf === 'M15' ? 0.04 : 0.015)) {
+          const spawnEvery = tf === 'M1' ? 4 : tf === 'M5' ? 5 : tf === 'M15' ? 7 : 10;
+          const shouldSpawn = tickNo % spawnEvery === 0;
+
+          if (shouldSpawn) {
             const newCandle: M9Candle = {
-              t: nowSim,
+              t: nowSim + tickNo,
               o: last.c,
-              h: Number((Math.max(last.c, newBid) + wickBoost * (Math.random() < 0.5 ? 1 : 0.2)).toFixed(spec.digits)),
+              h: Number(
+                (Math.max(last.c, newBid) + wickBoost * (Math.random() < 0.5 ? 1 : 0.25)).toFixed(spec.digits)
+              ),
               l: Number(
                 Math.max(
                   spec.pipSize * 5,
-                  Math.min(last.c, newBid) - wickBoost * (Math.random() < 0.5 ? 1 : 0.2)
+                  Math.min(last.c, newBid) - wickBoost * (Math.random() < 0.5 ? 1 : 0.25)
                 ).toFixed(spec.digits)
               ),
               c: newBid,
               isSweep: fakeoutWick,
             };
-            list.push(newCandle);
-            if (list.length > 90) list.shift();
+            const sliced = prevList.length >= 90 ? prevList.slice(prevList.length - 89) : prevList;
+            nextMap[key] = [...sliced, newCandle];
           } else {
-            last.c = newBid;
-            last.h = Number(
-              Math.max(last.h, newBid + (isNewsTarget ? vol * 0.6 : 0) + wickBoost * 0.35).toFixed(spec.digits)
-            );
-            last.l = Number(
-              Math.max(
-                spec.pipSize * 5,
-                Math.min(last.l, newBid - (isNewsTarget ? vol * 0.6 : 0) - wickBoost * 0.35)
-              ).toFixed(spec.digits)
-            );
+            const updatedLast: M9Candle = {
+              ...last,
+              c: newBid,
+              h: Number(
+                Math.max(last.h, newBid + (isNewsTarget ? vol * 0.6 : 0) + wickBoost * 0.35).toFixed(spec.digits)
+              ),
+              l: Number(
+                Math.max(
+                  spec.pipSize * 5,
+                  Math.min(last.l, newBid - (isNewsTarget ? vol * 0.6 : 0) - wickBoost * 0.35)
+                ).toFixed(spec.digits)
+              ),
+            };
+            nextMap[key] = [...prevList.slice(0, prevList.length - 1), updatedLast];
           }
         });
 
         nextQuotes[sym] = getQuotesForBid(sym, newBid);
       });
 
+      candlesMapRef.current = nextMap;
+      setCandlesMap(nextMap);
       setQuotes(nextQuotes);
+
       const riskRes = evaluateAccountRiskAndTriggers(nextQuotes);
       if (riskRes.triggeredEvents.length > 0) {
         setStore(riskRes.store);
         riskRes.triggeredEvents.forEach((ev) => {
-          showToast(ev, ev.includes('BLOWN') || ev.includes('STOP OUT') ? 'err' : 'ok');
-          onTriggerNotification?.('Meta9.0trader', ev);
-          addLog?.(`Meta9.0trader: ${ev}`);
+          showToastRef.current(ev, ev.includes('BLOWN') || ev.includes('STOP OUT') ? 'err' : 'ok');
+          onTriggerNotificationRef.current?.('Meta9.0trader', ev);
+          addLogRef.current?.(`Meta9.0trader: ${ev}`);
         });
       }
-      setTickCounter((n) => n + 1);
-    }, 1400);
+    }, 800);
 
     return () => window.clearInterval(tick);
-  }, [getOrInitCandles, showToast, onTriggerNotification, addLog]);
+  }, []);
 
   const activeAccount = useMemo(() => getActiveAccount(store), [store]);
   const isBlown = activeAccount?.status === 'blown';
@@ -355,11 +385,11 @@ export const Meta9TraderSite: React.FC<Meta9TraderSiteProps> = ({
   const freeMarginUsd = equityUsd - usedMarginUsd;
   const marginLevelPct = usedMarginUsd > 0 ? (equityUsd / usedMarginUsd) * 100 : null;
 
-  const currentCandles = getOrInitCandles(selectedSymbol, timeframe);
+  const currentCandles = candlesMap[`${selectedSymbol}_${timeframe}`] || getOrInitCandles(selectedSymbol, timeframe);
   const currentQuote = quotes[selectedSymbol] || getQuotesForBid(selectedSymbol, getSymbolSpec(selectedSymbol).basePrice);
   const currentSpec = getSymbolSpec(selectedSymbol);
 
-  const chartCloses = currentCandles.map((c) => c.c);
+  const chartCloses = useMemo(() => currentCandles.map((c) => c.c), [currentCandles]);
   const ema20 = useMemo(() => calcEMA(chartCloses, 20), [chartCloses]);
   const ema50 = useMemo(() => calcEMA(chartCloses, 50), [chartCloses]);
   const rsi14 = useMemo(() => calcRSI(chartCloses, 14), [chartCloses]);

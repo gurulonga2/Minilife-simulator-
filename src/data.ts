@@ -45,6 +45,7 @@ export const INITIAL_APPS: AppConfig[] = [
   { id: 'refrigerator', name: 'Refrigerator', iconType: 'refrigerator', color: 'bg-sky-600' },
   { id: 'kash', name: 'KASH', iconType: 'kash', color: 'bg-zinc-950' },
   { id: 'havenstone', name: 'Havenstone', iconType: 'havenstone', color: 'bg-[#113229]' },
+  { id: 'jobs', name: 'Jobs', iconType: 'jobs', color: 'bg-emerald-600' },
 ];
 
 export const DOCK_APPS: AppConfig[] = [

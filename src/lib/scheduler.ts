@@ -23,6 +23,7 @@ import { processMonipayLoanTick } from './monipayLoan';
 import { checkAndCompletePendingFoodoraCheckout } from './foodora';
 import { tickUserHealthLifecycle } from './lifeProfile';
 import { processMaturedKashSavings } from './kash';
+import { processJobsLifecycleTick } from './jobs';
 
 /**
  * Throttled / change-only localStorage setter:
@@ -170,6 +171,9 @@ export function startOsBackgroundScheduler(
 
       // 3a-viii. User hunger bar decay, 4h sickness trigger, occasional malaria & medicine cure timer
       tickUserHealthLifecycle(nowSim);
+
+      // 3a-ix. Jobs App background shift timer, mid-shift VPN check & 24h MoniPay payout clearing
+      processJobsLifecycleTick(nowSim);
 
       const metaTick = processMetaBusinessSuiteAdsTick(nowSim);
       if (metaTick.newMessages.length > 0) {

@@ -84,6 +84,7 @@ import { FoodoraHealthApp } from './FoodoraHealthApp';
 import { RefrigeratorApp } from './RefrigeratorApp';
 import { KashApp } from './KashApp';
 import { HavenstoneApp } from './HavenstoneApp';
+import { JobsApp } from './JobsApp';
 import { PhoneNumbersPanel } from './PhoneNumbersPanel';
 import { getDevicePhoneNumbers } from '../lib/lifeProfile';
 import {
@@ -11473,6 +11474,14 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     case 'havenstone':
       return (
         <HavenstoneApp
+          onTriggerNotification={onTriggerNotification}
+          setActiveApp={setActiveApp}
+        />
+      );
+    case 'jobs':
+      return (
+        <JobsApp
+          systemTime={systemTime}
           onTriggerNotification={onTriggerNotification}
           setActiveApp={setActiveApp}
         />

@@ -83,6 +83,9 @@ export const APP_ICON_PATHS: Record<string, string> = {
   bluesurvey: svgDataUrl(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#0284c7"/><rect x="18" y="14" width="28" height="36" rx="5" fill="#ffffff"/><rect x="24" y="23" width="16" height="3.5" rx="1.75" fill="#0284c7"/><rect x="24" y="31" width="16" height="3.5" rx="1.75" fill="#0284c7"/><rect x="24" y="39" width="10" height="3.5" rx="1.75" fill="#38bdf8"/></svg>'
   ),
+  jobs: svgDataUrl(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#059669"/><rect x="14" y="23" width="36" height="26" rx="5" fill="#ffffff"/><path d="M24 23v-4a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v4" fill="none" stroke="#ffffff" stroke-width="4"/><line x1="14" y1="33" x2="50" y2="33" stroke="#059669" stroke-width="3"/></svg>'
+  ),
   system: svgDataUrl(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#18181b"/><path d="M32 16a10 10 0 0 0-10 10v8l-4 5v2h28v-2l-4-5v-8a10 10 0 0 0-10-10z" fill="#34d399"/><circle cx="32" cy="46" r="3.5" fill="#34d399"/></svg>'
   ),
@@ -109,6 +112,9 @@ export const resolveAppNotificationMeta = (
   }
   if (lowerTitle.includes('bluesurvey')) {
     return { appName: 'Bluesurvey', iconPath: APP_ICON_PATHS.bluesurvey };
+  }
+  if (lowerTitle === 'jobs' || lowerTitle.startsWith('jobs ')) {
+    return { appName: 'Jobs', iconPath: APP_ICON_PATHS.jobs };
   }
   if (lowerTitle === 'facebook' || lowerTitle.startsWith('facebook')) {
     return { appName: 'Facebook', iconPath: APP_ICON_PATHS.facebook };
