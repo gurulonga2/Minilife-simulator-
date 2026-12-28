@@ -60,7 +60,6 @@ const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?
   polanco: { name: 'Polanco Motors', iconType: 'polanco' },
   garage: { name: 'The Garage', iconType: 'garage' },
   netflix: { name: 'Netflix', iconType: 'netflix' },
-  x: { name: 'X', iconType: 'x' },
   facebook: { name: 'Facebook', iconType: 'facebook' },
   metabusiness: { name: 'Meta Business', iconType: 'metabusiness' },
   files: { name: 'Files', iconType: 'files' },

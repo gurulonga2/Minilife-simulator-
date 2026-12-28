@@ -42,6 +42,7 @@ import {
   publishCloudBusinessAd,
   updateCloudBusinessAdStatus,
 } from './metaCloudAds';
+import { APP_ICON_PATHS, pushSystemNotification } from './notifications';
 
 export const META_SUITE_STATE_EVENT = 'meta_suite_state_changed';
 export const META_SUITE_ACTIVE_ACCOUNT_KEY = 'meta_suite_active_account_id';
@@ -1006,6 +1007,27 @@ export function flushPendingElonWhatsappReplies(
       creditBtcgoDepositUsd(t.pendingBtcPayout.amountUsd, t.leadName);
     }
 
+    try {
+      const ts = new Date(nowSim).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const preview = `${t.leadName}: ${t.pendingReplyText}`;
+      pushSystemNotification({
+        appName: 'WhatsApp',
+        iconPath: APP_ICON_PATHS.whatsapp,
+        title: 'WhatsApp',
+        messagePreview: preview,
+        timestamp: ts,
+      });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('app_trigger_custom_notification', {
+            detail: { title: 'WhatsApp', body: preview, alreadyPersisted: true },
+          })
+        );
+      }
+    } catch {
+      // ignore notification errors
+    }
+
     return {
       ...t,
       updatedAt: nowSim,
@@ -1145,6 +1167,26 @@ export function addMetaInboxMessage(
             elonBot: { ...res.nextState, paidFeeReasons: [...(res.nextState.paidFeeReasons || [])] },
           };
           writeAllElonWhatsappThreads([newWaThread, ...existingWa]);
+          try {
+            const ts = new Date(nowSim).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            const preview = `${t.leadName}: ${freshOpener.text}`;
+            pushSystemNotification({
+              appName: 'WhatsApp',
+              iconPath: APP_ICON_PATHS.whatsapp,
+              title: 'WhatsApp',
+              messagePreview: preview,
+              timestamp: ts,
+            });
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(
+                new CustomEvent('app_trigger_custom_notification', {
+                  detail: { title: 'WhatsApp', body: preview, alreadyPersisted: true },
+                })
+              );
+            }
+          } catch {
+            // ignore notification errors
+          }
         }
       }
 

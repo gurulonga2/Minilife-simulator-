@@ -77,6 +77,12 @@ export const APP_ICON_PATHS: Record<string, string> = {
   lifestyle: svgDataUrl(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#6366f1"/><path d="M32 14l4.5 13.5L50 32l-13.5 4.5L32 50l-4.5-13.5L14 32l13.5-4.5z" fill="#fbbf24"/></svg>'
   ),
+  metabusiness: svgDataUrl(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#ffffff"/><path d="M13 36c0-9 5.5-16 11.2-16 4.4 0 7.4 3.7 9.8 8.3 2.4-4.6 5.4-8.3 9.8-8.3C49.5 20 55 27 55 36c0 6-3.2 10-7.7 10-4.2 0-7.1-3.2-10.3-9l-3-5.4-3 5.4C27.8 42.8 24.9 46 20.7 46 16.2 46 13 42 13 36z" fill="none" stroke="#0064E0" stroke-width="5.5" stroke-linejoin="round"/></svg>'
+  ),
+  bluesurvey: svgDataUrl(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#0284c7"/><rect x="18" y="14" width="28" height="36" rx="5" fill="#ffffff"/><rect x="24" y="23" width="16" height="3.5" rx="1.75" fill="#0284c7"/><rect x="24" y="31" width="16" height="3.5" rx="1.75" fill="#0284c7"/><rect x="24" y="39" width="10" height="3.5" rx="1.75" fill="#38bdf8"/></svg>'
+  ),
   system: svgDataUrl(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#18181b"/><path d="M32 16a10 10 0 0 0-10 10v8l-4 5v2h28v-2l-4-5v-8a10 10 0 0 0-10-10z" fill="#34d399"/><circle cx="32" cy="46" r="3.5" fill="#34d399"/></svg>'
   ),
@@ -88,75 +94,129 @@ export const resolveAppNotificationMeta = (
 ): { appName: string; iconPath: string } => {
   const trimmedTitle = (rawTitle || '').trim();
   const lowerTitle = trimmedTitle.toLowerCase();
-  const t = `${trimmedTitle} ${rawBody}`.toLowerCase();
+  const lowerBody = (rawBody || '').toLowerCase();
 
+  // 1. Strict explicit title matching FIRST (never let message body hijack the app icon!)
+  if (lowerTitle.includes('whatsapp')) {
+    return { appName: 'WhatsApp', iconPath: APP_ICON_PATHS.whatsapp };
+  }
+  if (
+    lowerTitle.includes('meta business') ||
+    lowerTitle.includes('metabusiness') ||
+    lowerTitle.includes('business suite')
+  ) {
+    return { appName: 'Meta Business Suite', iconPath: APP_ICON_PATHS.metabusiness };
+  }
+  if (lowerTitle.includes('bluesurvey')) {
+    return { appName: 'Bluesurvey', iconPath: APP_ICON_PATHS.bluesurvey };
+  }
+  if (lowerTitle === 'facebook' || lowerTitle.startsWith('facebook')) {
+    return { appName: 'Facebook', iconPath: APP_ICON_PATHS.facebook };
+  }
+  if (lowerTitle.includes('imessage') || lowerTitle.includes('messages')) {
+    return { appName: 'iMessage', iconPath: APP_ICON_PATHS.imessage };
+  }
+  if (lowerTitle.includes('gmail')) {
+    return { appName: 'Gmail', iconPath: APP_ICON_PATHS.gmail };
+  }
+  if (lowerTitle === 'mail' || lowerTitle.startsWith('mail ') || lowerTitle.startsWith('mail:')) {
+    return { appName: 'Mail', iconPath: APP_ICON_PATHS.mail };
+  }
+  if (lowerTitle.includes('monipay')) {
+    return { appName: 'MoniPay', iconPath: APP_ICON_PATHS.monipay };
+  }
+  if (lowerTitle.includes('btcgo')) {
+    return { appName: 'BTCgo', iconPath: APP_ICON_PATHS.btcgo };
+  }
+  if (lowerTitle.includes('gobet') || lowerTitle.includes('aviator')) {
+    return { appName: 'Gobet', iconPath: APP_ICON_PATHS.gobet };
+  }
+  if (lowerTitle.includes('polynational') || lowerTitle.includes('swiss wire')) {
+    return { appName: 'Polynational', iconPath: APP_ICON_PATHS.polynational };
+  }
+  if (lowerTitle.includes('card cosmic') || lowerTitle.includes('cardcosmic')) {
+    return { appName: 'Card Cosmic', iconPath: APP_ICON_PATHS.cardcosmic };
+  }
+  if (lowerTitle.includes('shopit')) {
+    return { appName: 'Shopit', iconPath: APP_ICON_PATHS.shopit };
+  }
+  if (lowerTitle.includes('storage')) {
+    return { appName: 'Storage', iconPath: APP_ICON_PATHS.storage };
+  }
+  if (lowerTitle.includes('music')) {
+    return { appName: 'Music', iconPath: APP_ICON_PATHS.music };
+  }
+  if (lowerTitle.includes('ferizon')) {
+    return { appName: 'Ferizon', iconPath: APP_ICON_PATHS.ferizon };
+  }
+  if (lowerTitle.includes('safari') || lowerTitle.includes('tools.com')) {
+    return { appName: 'Safari', iconPath: APP_ICON_PATHS.safari };
+  }
+  if (lowerTitle.includes('lifestyle') || lowerTitle.includes('room service')) {
+    return { appName: 'Lifestyle', iconPath: APP_ICON_PATHS.lifestyle };
+  }
   if (
     lowerTitle === 'x' ||
     lowerTitle.startsWith('x ') ||
-    lowerTitle.startsWith('x:') ||
-    t.includes('x ads') ||
-    t.includes('x premium') ||
-    t.includes('x subscriptions') ||
-    t.includes('x chats') ||
-    t.includes('x notifications') ||
-    t.includes('twitter')
+    lowerTitle.startsWith('x:')
   ) {
     return { appName: trimmedTitle || 'X', iconPath: APP_ICON_PATHS.x };
   }
 
-  if (t.includes('whatsapp')) {
+  // 2. Fallback to combined matching using strict word boundaries (avoids "Carter" -> "cart"!)
+  const combined = `${lowerTitle} ${lowerBody}`;
+  if (/\bwhatsapp\b/.test(combined)) {
     return { appName: 'WhatsApp', iconPath: APP_ICON_PATHS.whatsapp };
   }
-  if (lowerTitle === 'facebook' || (t.includes('facebook') && !t.includes('gmail'))) {
+  if (/\bmeta business\b|\bbusiness suite\b|\bboosted post\b/.test(combined)) {
+    return { appName: 'Meta Business Suite', iconPath: APP_ICON_PATHS.metabusiness };
+  }
+  if (/\bbluesurvey\b/.test(combined)) {
+    return { appName: 'Bluesurvey', iconPath: APP_ICON_PATHS.bluesurvey };
+  }
+  if (/\bfacebook\b/.test(combined)) {
     return { appName: 'Facebook', iconPath: APP_ICON_PATHS.facebook };
   }
-  if (t.includes('imessage') || t.includes('group:')) {
+  if (/\bimessage\b|\bgroup:/.test(combined)) {
     return { appName: 'iMessage', iconPath: APP_ICON_PATHS.imessage };
   }
-  if (t.includes('gmail')) {
+  if (/\bgmail\b/.test(combined)) {
     return { appName: 'Gmail', iconPath: APP_ICON_PATHS.gmail };
   }
-  if (t.includes('mail') || t.includes('email') || t.includes('inbox')) {
+  if (/\bmail\b|\bemail\b/.test(combined)) {
     return { appName: 'Mail', iconPath: APP_ICON_PATHS.mail };
   }
-  if (t.includes('monipay')) {
+  if (/\bmonipay\b/.test(combined)) {
     return { appName: 'MoniPay', iconPath: APP_ICON_PATHS.monipay };
   }
-  if (t.includes('btcgo')) {
+  if (/\bbtcgo\b/.test(combined)) {
     return { appName: 'BTCgo', iconPath: APP_ICON_PATHS.btcgo };
   }
-  if (t.includes('gobet') || t.includes('aviator')) {
+  if (/\bgobet\b|\baviator\b/.test(combined)) {
     return { appName: 'Gobet', iconPath: APP_ICON_PATHS.gobet };
   }
-  if (t.includes('polynational') || t.includes('swiss wire') || t.includes('world elite')) {
+  if (/\bpolynational\b|\bswiss wire\b|\bworld elite\b/.test(combined)) {
     return { appName: 'Polynational', iconPath: APP_ICON_PATHS.polynational };
   }
-  if (t.includes('card cosmic') || t.includes('cardcosmic')) {
+  if (/\bcard cosmic\b|\bcardcosmic\b/.test(combined)) {
     return { appName: 'Card Cosmic', iconPath: APP_ICON_PATHS.cardcosmic };
   }
-  if (t.includes('shopit') || t.includes('cart')) {
+  if (/\bshopit\b|\bshopping cart\b|\badded to cart\b/.test(combined)) {
     return { appName: 'Shopit', iconPath: APP_ICON_PATHS.shopit };
   }
-  if (t.includes('storage') || t.includes('inventory')) {
+  if (/\bstorage\b|\binventory\b/.test(combined)) {
     return { appName: 'Storage', iconPath: APP_ICON_PATHS.storage };
   }
-  if (t.includes('music') || t.includes('song')) {
+  if (/\bmusic\b|\bsong\b/.test(combined)) {
     return { appName: 'Music', iconPath: APP_ICON_PATHS.music };
   }
-  if (t.includes('ferizon')) {
+  if (/\bferizon\b/.test(combined)) {
     return { appName: 'Ferizon', iconPath: APP_ICON_PATHS.ferizon };
   }
-  if (t.includes('safari') || t.includes('lightweb') || t.includes('darkweb') || t.includes('log delivered')) {
+  if (/\bsafari\b|\blightweb\b|\bdarkweb\b/.test(combined)) {
     return { appName: 'Safari', iconPath: APP_ICON_PATHS.safari };
   }
-  if (
-    t.includes('lifestyle') ||
-    t.includes('president') ||
-    t.includes('career') ||
-    t.includes('property') ||
-    t.includes('position') ||
-    t.includes('job')
-  ) {
+  if (/\blifestyle\b|\bpresident\b|\bcareer\b|\bproperty\b/.test(combined)) {
     return { appName: 'Lifestyle', iconPath: APP_ICON_PATHS.lifestyle };
   }
 
@@ -176,13 +236,19 @@ export const readSystemNotifications = (): SystemNotification[] => {
       .filter((item): item is Record<string, any> => Boolean(item && typeof item === 'object'))
       .map((item, idx) => {
         const title = typeof item.title === 'string' ? item.title : '';
+        const storedAppName = typeof item.appName === 'string' ? item.appName.trim() : '';
         const messagePreview =
           typeof item.messagePreview === 'string'
             ? item.messagePreview
             : typeof item.body === 'string'
               ? item.body
               : '';
-        const meta = resolveAppNotificationMeta(item.appName || title, messagePreview);
+        // Re-resolve using title FIRST (prevents legacy misclassified 'Shopit' appName on Meta Business Suite)
+        const titleHasMeta =
+          title.toLowerCase().includes('meta business') ||
+          title.toLowerCase().includes('business suite');
+        const lookupTitle = titleHasMeta ? title : storedAppName || title;
+        const meta = resolveAppNotificationMeta(lookupTitle, messagePreview);
         const parsedCreatedAt =
           typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
             ? item.createdAt
@@ -194,7 +260,11 @@ export const readSystemNotifications = (): SystemNotification[] => {
             : storedIcon;
         return {
           id: typeof item.id === 'string' && item.id ? item.id : `sys_notif_${idx}_${Date.now()}`,
-          appName: typeof item.appName === 'string' && item.appName.trim() ? item.appName : meta.appName,
+          appName: titleHasMeta
+            ? meta.appName
+            : storedAppName && storedAppName !== 'System'
+              ? storedAppName
+              : meta.appName,
           iconPath: resolvedIcon,
           title: title || meta.appName,
           messagePreview,

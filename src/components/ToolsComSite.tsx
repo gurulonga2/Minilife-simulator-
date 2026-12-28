@@ -269,6 +269,13 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
       await saveVaultMedia(logoVaultKey, webLogoDataUrl);
     }
 
+    const photoFallbackUrl =
+      webTier === 'expert' && webPhotoDataUrl && webPhotoDataUrl.length <= 180_000
+        ? webPhotoDataUrl
+        : undefined;
+    const logoFallbackUrl =
+      webLogoDataUrl && webLogoDataUrl.length <= 90_000 ? webLogoDataUrl : undefined;
+
     return {
       id,
       kind: 'website',
@@ -285,6 +292,8 @@ export const ToolsComSite: React.FC<ToolsComSiteProps> = ({
       priceNGN: WEBSITE_PRICING_NGN[webTier][webDelivery],
       photoVaultKey,
       logoVaultKey,
+      photoFallbackUrl,
+      logoFallbackUrl,
       addedAt: getSimulatedTime(),
     };
   };

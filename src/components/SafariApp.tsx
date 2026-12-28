@@ -3,10 +3,10 @@ import {
   Globe, ShieldAlert, ShieldCheck, Search, ArrowLeft, ArrowRight, RefreshCw, 
   Lock, Copy, Check, CheckCircle2, AlertTriangle, ExternalLink, Mail, Key, Clock, CreditCard
 } from 'lucide-react';
-import { LogsMarketplace } from './LogsMarketplace';
 import { EverythingFbApp } from './EverythingFbApp';
 import { ToolsComSite } from './ToolsComSite';
 import { KashApp } from './KashApp';
+import { BlueSurveySite } from './BlueSurveySite';
 
 interface SafariAppProps {
   systemTime: Date;
@@ -588,7 +588,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
     .replace(/^www\./i, '')
     .replace(/\/+$/, '')
     .toLowerCase();
-  const isLogsMarketplace = normalizedUrl === 'logs.com';
+  const isBlueSurvey = normalizedUrl === 'bluesurvey.com';
   const isEverythingFb = normalizedUrl === 'everythingfb.com';
   const isToolsCom = normalizedUrl === 'tools.com';
   const isKashCom = normalizedUrl === 'kash.com';
@@ -781,14 +781,14 @@ export const SafariApp: React.FC<SafariAppProps> = ({
         {/* Quick portal shortcut bar */}
         <div className="flex items-center gap-2 text-[9px] font-mono overflow-x-auto px-1 pt-0.5">
           <button 
-            onClick={() => handleNavigate('https://logs.com')}
+            onClick={() => handleNavigate('https://bluesurvey.com')}
             className={`px-2 py-0.5 rounded-md border transition whitespace-nowrap ${
-              isLogsMarketplace
+              isBlueSurvey
                 ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 font-bold'
                 : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
             }`}
           >
-            logs.com
+            Bluesurvey.com
           </button>
           <button 
             onClick={() => handleNavigate('https://everythingfb.com')}
@@ -826,11 +826,12 @@ export const SafariApp: React.FC<SafariAppProps> = ({
       {/* Main Browser Canvas Content */}
       <div className="flex-1 overflow-y-auto bg-zinc-950 p-3" id="safari_browser_content">
         
-        {/* INTERCEPTION FOR LOGS.COM X-PROFILE MARKETPLACE */}
-        {isLogsMarketplace ? (
-          <LogsMarketplace
+        {/* INTERCEPTION FOR BLUESURVEY.COM */}
+        {isBlueSurvey ? (
+          <BlueSurveySite
             onTriggerNotification={onTriggerNotification}
             addLog={addLog}
+            setActiveApp={setActiveApp}
           />
         ) : isEverythingFb ? (
           <EverythingFbApp

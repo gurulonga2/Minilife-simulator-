@@ -322,6 +322,31 @@ export async function findWaUserByPhone(rawPhone: string): Promise<WhatsappUser 
   }
 }
 
+function withFirestoreTimeout<T>(promise: Promise<T>, ms = 12000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error('timeout'));
+    }, ms);
+    promise
+      .then((val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
+function stripUndefinedFields<T extends Record<string, any>>(obj: T): T {
+  const out: Record<string, any> = {};
+  Object.keys(obj).forEach((k) => {
+    if (obj[k] !== undefined) out[k] = obj[k];
+  });
+  return out as T;
+}
+
 export async function registerOrUpdateWaUser(params: {
   phoneDigits: string;
   displayPhone: string;
@@ -335,7 +360,7 @@ export async function registerOrUpdateWaUser(params: {
   const patch = {
     phoneDigits: digits,
     displayPhone: params.displayPhone,
-    name: params.name.trim() || params.displayPhone,
+    name: (params.name || '').trim() || params.displayPhone,
     avatarDataUrl: params.avatarDataUrl || null,
     about: params.about || 'Hey there! I am using WhatsApp.',
     updatedAt: now,
@@ -345,9 +370,27 @@ export async function registerOrUpdateWaUser(params: {
   };
   try {
     const ref = doc(db, WA_USERS_COLLECTION, digits);
-    const existing = await getDoc(ref);
-    const fullDoc: WhatsappUser = existing.exists()
-      ? ({ ...(existing.data() as WhatsappUser), ...patch } as WhatsappUser)
+    let existingData: WhatsappUser | null = null;
+    try {
+      const existing = await withFirestoreTimeout(getDoc(ref), 8000);
+      if (existing.exists()) {
+        existingData = existing.data() as WhatsappUser;
+      }
+    } catch {
+      // Proceed with clean upsert/merge if reading existing doc stalls or times out
+    }
+    const mergedRaw: WhatsappUser = existingData
+      ? ({
+          ...existingData,
+          ...patch,
+          // Keep existing avatar/name if logging back in without providing a new one
+          avatarDataUrl:
+            patch.avatarDataUrl !== null
+              ? patch.avatarDataUrl
+              : existingData.avatarDataUrl || null,
+          about: params.about ? params.about : existingData.about || patch.about,
+          createdAt: existingData.createdAt || now,
+        } as WhatsappUser)
       : ({
           ...patch,
           createdAt: now,
@@ -356,13 +399,108 @@ export async function registerOrUpdateWaUser(params: {
           isVerified: false,
           plusActive: false,
         } as WhatsappUser);
-    await setDoc(ref, fullDoc, { merge: true });
+    const fullDoc = stripUndefinedFields(mergedRaw);
+    await withFirestoreTimeout(setDoc(ref, fullDoc, { merge: true }), 12000);
     setActiveWaPhone(digits);
     clearWaOnboardingDraft();
     return { ok: true, user: fullDoc };
   } catch (err) {
     handleWaError(err, OperationType.CREATE, `${WA_USERS_COLLECTION}/${digits}`);
-    return { ok: false, error: 'Could not connect to WhatsApp servers. Please retry.' };
+    return {
+      ok: false,
+      error:
+        err instanceof Error && err.message === 'timeout'
+          ? 'Connection timed out while signing in. Please tap Retry.'
+          : 'Could not connect to WhatsApp servers. Please retry.',
+    };
+  }
+}
+
+export async function deleteWaAccountInCloud(
+  phoneDigits: string
+): Promise<{ ok: boolean; error?: string }> {
+  const digits = normalizePhoneDigits(phoneDigits);
+  if (!digits) return { ok: false, error: 'Invalid account.' };
+
+  try {
+    // 1. Delete all statuses posted by this user
+    try {
+      const statusSnap = await withFirestoreTimeout(
+        getDocs(query(collection(db, WA_STATUSES_COLLECTION), where('ownerPhone', '==', digits))),
+        10000
+      );
+      if (!statusSnap.empty) {
+        const batch = writeBatch(db);
+        statusSnap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    } catch (e) {
+      handleWaError(e, OperationType.DELETE, WA_STATUSES_COLLECTION);
+    }
+
+    // 2. Delete chats involving this user and messages inside those chats
+    try {
+      const chatSnap = await withFirestoreTimeout(
+        getDocs(
+          query(
+            collection(db, WA_CHATS_COLLECTION),
+            where('participants', 'array-contains', digits)
+          )
+        ),
+        10000
+      );
+      for (const chatDoc of chatSnap.docs) {
+        try {
+          const msgSnap = await withFirestoreTimeout(
+            getDocs(query(collection(db, WA_MESSAGES_COLLECTION), where('chatId', '==', chatDoc.id))),
+            10000
+          );
+          if (!msgSnap.empty) {
+            const msgBatch = writeBatch(db);
+            msgSnap.docs.forEach((m) => msgBatch.delete(m.ref));
+            await msgBatch.commit();
+          }
+        } catch (e) {
+          handleWaError(e, OperationType.DELETE, WA_MESSAGES_COLLECTION);
+        }
+        try {
+          await deleteDoc(chatDoc.ref);
+        } catch (e) {
+          handleWaError(e, OperationType.DELETE, `${WA_CHATS_COLLECTION}/${chatDoc.id}`);
+        }
+      }
+    } catch (e) {
+      handleWaError(e, OperationType.DELETE, WA_CHATS_COLLECTION);
+    }
+
+    // 3. Delete the user profile document in Firestore
+    await withFirestoreTimeout(deleteDoc(doc(db, WA_USERS_COLLECTION, digits)), 10000);
+
+    // 4. Clear local contacts, active session, and onboarding draft
+    try {
+      const rawContacts = localStorage.getItem(WA_CONTACTS_KEY);
+      if (rawContacts) {
+        const parsed = JSON.parse(rawContacts) as Record<string, WhatsappContact[]>;
+        if (parsed && typeof parsed === 'object') {
+          delete parsed[digits];
+          localStorage.setItem(WA_CONTACTS_KEY, JSON.stringify(parsed));
+        }
+      }
+    } catch {
+      // ignore local contact cleanup error
+    }
+    try {
+      localStorage.removeItem(`wa_plus_meta_v1_${digits}`);
+      localStorage.removeItem(`wa_plus_active_${digits}`);
+    } catch {
+      // ignore
+    }
+    clearWaOnboardingDraft();
+    setActiveWaPhone(null);
+    return { ok: true };
+  } catch (err) {
+    handleWaError(err, OperationType.DELETE, `${WA_USERS_COLLECTION}/${digits}`);
+    return { ok: false, error: 'Could not delete account from cloud. Please try again.' };
   }
 }
 

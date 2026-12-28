@@ -76,6 +76,8 @@ export type ToolsCartItem =
       priceNGN: number;
       photoVaultKey?: string;
       logoVaultKey?: string;
+      photoFallbackUrl?: string;
+      logoFallbackUrl?: string;
       addedAt: number;
     }
   | {
@@ -129,6 +131,8 @@ export type ToolsUsageItem =
       deliveryLabel: string;
       photoVaultKey?: string;
       logoVaultKey?: string;
+      photoFallbackUrl?: string;
+      logoFallbackUrl?: string;
       purchasedAt: number;
       deliveryAt: number;
       status: 'processing' | 'delivered';
@@ -347,15 +351,31 @@ export function addItemToToolsCart(item: ToolsCartItem): ToolsCartItem[] {
 export function removeItemFromToolsCart(itemId: string): ToolsCartItem[] {
   const current = readToolsCart();
   const target = current.find((i) => i.id === itemId);
+  const next = current.filter((i) => i.id !== itemId);
   if (target) {
+    const usage = readToolsUsage();
+    const isReferenced = (key: string) =>
+      next.some(
+        (i) =>
+          (i.kind === 'website' && (i.photoVaultKey === key || i.logoVaultKey === key)) ||
+          (i.kind === 'video_edit' && i.pictureVaultKey === key)
+      ) ||
+      usage.some(
+        (u) =>
+          (u.kind === 'website' && (u.photoVaultKey === key || u.logoVaultKey === key)) ||
+          (u.kind === 'video_edit' && u.pictureVaultKey === key)
+      );
     if (target.kind === 'website') {
-      if (target.photoVaultKey) void deleteVaultMedia(target.photoVaultKey);
-      if (target.logoVaultKey) void deleteVaultMedia(target.logoVaultKey);
-    } else if (target.kind === 'video_edit' && target.pictureVaultKey) {
+      if (target.photoVaultKey && !isReferenced(target.photoVaultKey)) {
+        void deleteVaultMedia(target.photoVaultKey);
+      }
+      if (target.logoVaultKey && !isReferenced(target.logoVaultKey)) {
+        void deleteVaultMedia(target.logoVaultKey);
+      }
+    } else if (target.kind === 'video_edit' && target.pictureVaultKey && !isReferenced(target.pictureVaultKey)) {
       void deleteVaultMedia(target.pictureVaultKey);
     }
   }
-  const next = current.filter((i) => i.id !== itemId);
   writeToolsCart(next);
   return next;
 }
@@ -666,6 +686,8 @@ function convertCartItemToUsage(cartItem: ToolsCartItem, nowSim: number): ToolsU
       deliveryLabel: cartItem.deliveryLabel,
       photoVaultKey: cartItem.photoVaultKey,
       logoVaultKey: cartItem.logoVaultKey,
+      photoFallbackUrl: cartItem.photoFallbackUrl,
+      logoFallbackUrl: cartItem.logoFallbackUrl,
       purchasedAt: nowSim,
       deliveryAt,
       status: deliveryAt <= nowSim ? 'delivered' : 'processing',

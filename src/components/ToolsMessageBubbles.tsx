@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Forward, Link2, Mic, Pause, Play, Video } from 'lucide-react';
-import { getVaultMedia } from '../lib/permanentPhotoVault';
+import { getCachedVaultMedia, getVaultMedia } from '../lib/permanentPhotoVault';
 import {
   MatchedToolsWebsiteResult,
   formatDurationClock,
@@ -36,29 +36,58 @@ export const ToolsWebsiteLinkPreviewBubble: React.FC<{
   variant = 'whatsapp',
 }) => {
   const { website, normalizedDisplayUrl, remainingText } = matched;
-  const [photoSrc, setPhotoSrc] = useState<string | null>(null);
-  const [logoSrc, setLogoSrc] = useState<string | null>(null);
+  const [photoSrc, setPhotoSrc] = useState<string | null>(() =>
+    (website.photoVaultKey ? getCachedVaultMedia(website.photoVaultKey) : null) ||
+    website.photoFallbackUrl ||
+    null
+  );
+  const [logoSrc, setLogoSrc] = useState<string | null>(() =>
+    (website.logoVaultKey ? getCachedVaultMedia(website.logoVaultKey) : null) ||
+    website.logoFallbackUrl ||
+    null
+  );
 
   useEffect(() => {
     let active = true;
-    if (website.photoVaultKey) {
-      void getVaultMedia(website.photoVaultKey).then((val) => {
-        if (active) setPhotoSrc(val);
+    let retryTimer: number | null = null;
+
+    const loadKey = (
+      key: string | undefined,
+      fallback: string | undefined,
+      setter: React.Dispatch<React.SetStateAction<string | null>>,
+      attempt = 0
+    ) => {
+      if (!key) {
+        setter(fallback || null);
+        return;
+      }
+      const cached = getCachedVaultMedia(key);
+      if (cached) {
+        setter(cached);
+        return;
+      }
+      void getVaultMedia(key).then((val) => {
+        if (!active) return;
+        if (val) {
+          setter(val);
+        } else if (fallback) {
+          setter(fallback);
+        } else if (attempt < 2) {
+          retryTimer = window.setTimeout(() => {
+            if (active) loadKey(key, fallback, setter, attempt + 1);
+          }, 350 * (attempt + 1));
+        }
       });
-    } else {
-      setPhotoSrc(null);
-    }
-    if (website.logoVaultKey) {
-      void getVaultMedia(website.logoVaultKey).then((val) => {
-        if (active) setLogoSrc(val);
-      });
-    } else {
-      setLogoSrc(null);
-    }
+    };
+
+    loadKey(website.photoVaultKey, website.photoFallbackUrl, setPhotoSrc);
+    loadKey(website.logoVaultKey, website.logoFallbackUrl, setLogoSrc);
+
     return () => {
       active = false;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
-  }, [website.photoVaultKey, website.logoVaultKey]);
+  }, [website.photoVaultKey, website.logoVaultKey, website.photoFallbackUrl, website.logoFallbackUrl]);
 
   const isExpert = website.tier === 'expert';
   const useLightCardColors =

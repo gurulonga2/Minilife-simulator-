@@ -81,6 +81,7 @@ import {
   WhatsappStatus,
   WhatsappUser,
   buildWaChatId,
+  deleteWaAccountInCloud,
   deleteWaMessageForEveryone,
   deleteWaMessageForMe,
   deleteWaStatus,
@@ -92,6 +93,7 @@ import {
   isUserActuallyOnline,
   markWaMessagesRead,
   markWaStatusViewed,
+  notifyNewWaMessage,
   postWaStatus,
   readWaContacts,
   readWaOnboardingDraft,
@@ -417,6 +419,13 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [setupProgress, setSetupProgress] = useState(0);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [setupAttempt, setSetupAttempt] = useState(0);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteAccountErr, setDeleteAccountErr] = useState<string | null>(null);
+  const chatLastNotifiedRef = useRef<Record<string, number>>({});
+  const chatSnapshotReadyRef = useRef<boolean>(false);
 
   // Main app states
   const [tab, setTab] = useState<'chats' | 'calls' | 'updates' | 'tools'>('chats');
@@ -647,7 +656,36 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
         setUserCache((prev) => ({ ...prev, [u.phoneDigits]: u }));
       }
     });
+    chatSnapshotReadyRef.current = false;
+    chatLastNotifiedRef.current = {};
     const unsubChats = subscribeToWaChats(activePhone, (list) => {
+      if (!chatSnapshotReadyRef.current) {
+        list.forEach((c) => {
+          chatLastNotifiedRef.current[c.id] = c.lastMessageAt || 0;
+        });
+        chatSnapshotReadyRef.current = true;
+      } else {
+        list.forEach((c) => {
+          const prevTs = chatLastNotifiedRef.current[c.id] || 0;
+          const nextTs = c.lastMessageAt || 0;
+          if (
+            nextTs > prevTs &&
+            c.lastMessageSender &&
+            c.lastMessageSender !== activePhone &&
+            c.lastMessageText
+          ) {
+            chatLastNotifiedRef.current[c.id] = nextTs;
+            const sender = c.lastMessageSender;
+            const cached = userCache[sender];
+            const savedContact = readWaContacts(activePhone).find((ct) => ct.phoneDigits === sender);
+            const senderLabel =
+              savedContact?.savedName || cached?.name || cached?.displayPhone || `+${sender}`;
+            notifyNewWaMessage(senderLabel, c.lastMessageText);
+          } else if (nextTs > prevTs) {
+            chatLastNotifiedRef.current[c.id] = nextTs;
+          }
+        });
+      }
       setChats(list);
       list.forEach((c) => {
         const other = c.participants.find((p) => p !== activePhone) || activePhone;
@@ -769,30 +807,48 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
   // Setting up progress animation -> uploads account to Firestore
   useEffect(() => {
     if (activePhone || draft.step !== 'setting_up') return;
-    setSetupProgress(10);
+    setSetupError(null);
+    setSetupProgress(15);
     let cancelled = false;
-    const t1 = setTimeout(() => !cancelled && setSetupProgress(55), 350);
-    const t2 = setTimeout(() => !cancelled && setSetupProgress(85), 850);
+    const t1 = setTimeout(() => !cancelled && setSetupProgress(55), 300);
+    const t2 = setTimeout(() => !cancelled && setSetupProgress(85), 750);
     const t3 = setTimeout(async () => {
-      const res = await registerOrUpdateWaUser({
-        phoneDigits: draft.phoneDigits,
-        displayPhone: draft.fullFormattedPhone,
-        name: draft.displayName || draft.fullFormattedPhone,
-        avatarDataUrl: draft.avatarDataUrl,
-      });
-      if (!cancelled && res.ok && res.user) {
-        setSetupProgress(100);
-        setMe(res.user);
-        setActivePhone(res.user.phoneDigits);
+      try {
+        const res = await registerOrUpdateWaUser({
+          phoneDigits: draft.phoneDigits,
+          displayPhone: draft.fullFormattedPhone,
+          name: draft.displayName || draft.fullFormattedPhone,
+          avatarDataUrl: draft.avatarDataUrl,
+        });
+        if (cancelled) return;
+        if (res.ok && res.user) {
+          setSetupProgress(100);
+          setMe(res.user);
+          setActivePhone(res.user.phoneDigits);
+        } else {
+          setSetupError(res.error || 'Could not finish signing in to WhatsApp. Please retry.');
+        }
+      } catch {
+        if (!cancelled) {
+          setSetupError('Could not reach WhatsApp servers. Please tap Retry.');
+        }
       }
-    }, 1250);
+    }, 1050);
     return () => {
       cancelled = true;
       clearTimeout(t1);
       clearTimeout(t2);
       clearTimeout(t3);
     };
-  }, [activePhone, draft.step, draft.phoneDigits, draft.fullFormattedPhone, draft.displayName, draft.avatarDataUrl]);
+  }, [
+    activePhone,
+    draft.step,
+    draft.phoneDigits,
+    draft.fullFormattedPhone,
+    draft.displayName,
+    draft.avatarDataUrl,
+    setupAttempt,
+  ]);
 
   // Live search inside Add Chat screen
   useEffect(() => {
@@ -1666,11 +1722,37 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
     return (
       <div className="h-full w-full bg-[#0b141a] text-white flex flex-col items-center justify-center px-10 select-none">
         <WaAvatar photoUrl={draft.avatarDataUrl} label="" size="xl" />
-        <p className="mt-4 text-[15px] text-[#8696a0] font-medium">{draft.displayName}</p>
-        <p className="mt-7 text-[15px] text-[#e9edef] font-medium">Setting up</p>
+        <p className="mt-4 text-[15px] text-[#8696a0] font-medium">{draft.displayName || draft.fullFormattedPhone}</p>
+        <p className="mt-7 text-[15px] text-[#e9edef] font-medium">
+          {setupError ? 'Sign-in paused' : 'Setting up'}
+        </p>
         <div className="mt-3 w-full max-w-[220px] h-[4px] rounded-full bg-[#202c33] overflow-hidden">
-          <div className="h-full bg-[#25d366] rounded-full transition-all duration-300" style={{ width: `${setupProgress}%` }} />
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${setupError ? 'bg-rose-500' : 'bg-[#25d366]'}`}
+            style={{ width: `${setupProgress}%` }}
+          />
         </div>
+        {setupError && (
+          <div className="mt-5 w-full max-w-[260px] space-y-2.5 text-center">
+            <p className="text-xs text-rose-300 leading-relaxed">{setupError}</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => updateDraft({ step: 'phone' })}
+                className="flex-1 py-2.5 rounded-full bg-white/10 text-zinc-200 text-xs font-semibold cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={() => setSetupAttempt((n) => n + 1)}
+                className="flex-1 py-2.5 rounded-full bg-[#25d366] text-[#0b141a] text-xs font-bold cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -3914,11 +3996,82 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ onTriggerNotification 
               setScreen('main');
               setTab('chats');
             }}
-            className="w-full py-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
           >
             <LogOut className="w-4 h-4" /> Log out of WhatsApp
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteAccountErr(null);
+              setDeleteAccountOpen(true);
+            }}
+            className="w-full py-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" /> Delete my account
+          </button>
         </div>
+
+        {/* Delete Account Confirmation Modal */}
+        {deleteAccountOpen && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-[#182229] border border-rose-500/30 rounded-3xl p-5 w-full max-w-[320px] space-y-4 shadow-2xl">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-[16px] font-bold text-white">Delete Account?</h3>
+                  <p className="text-xs text-[#8696a0]">Clears your profile from cloud</p>
+                </div>
+              </div>
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                This will permanently delete <span className="text-white font-semibold">{me?.displayPhone || `+${activePhone}`}</span>, your statuses, and your cloud chat history from WhatsApp servers.
+              </p>
+              {deleteAccountErr && (
+                <p className="text-xs text-rose-300 text-center">{deleteAccountErr}</p>
+              )}
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={() => setDeleteAccountOpen(false)}
+                  className="flex-1 py-2.5 rounded-full bg-white/10 text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={async () => {
+                    if (!activePhone) return;
+                    setDeletingAccount(true);
+                    setDeleteAccountErr(null);
+                    const res = await deleteWaAccountInCloud(activePhone);
+                    setDeletingAccount(false);
+                    if (res.ok) {
+                      resetWaIconToClassic();
+                      setSelectedIconId('classic');
+                      setDeleteAccountOpen(false);
+                      setMe(null);
+                      setChats([]);
+                      setStatuses([]);
+                      setActivePhone(null);
+                      setScreen('main');
+                      setTab('chats');
+                    } else {
+                      setDeleteAccountErr(res.error || 'Could not delete account.');
+                    }
+                  }}
+                  className="flex-1 py-2.5 rounded-full bg-rose-600 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
+                >
+                  {deletingAccount ? 'Deleting...' : 'Delete'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Subscription Checkout Modal */}
         {plusConfirmOpen && (
