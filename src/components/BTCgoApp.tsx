@@ -151,11 +151,8 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
   >(null);
   const [selectedTx, setSelectedTx] = useState<BTCTransaction | null>(null);
 
-  // Receive Form States
-  const [receiveUnit, setReceiveUnit] = useState<'BTC' | 'USD'>('USD');
-  const [receiveAmount, setReceiveAmount] = useState<string>('');
+  // Receive Address (read-only)
   const [receiveAddress] = useState<string>(() => getConstantBtcgoAddress());
-  const [receiveError, setReceiveError] = useState<string>('');
 
   // Send BTC Form States
   const [sendRecipientAddr, setSendRecipientAddr] = useState<string>('');
@@ -324,55 +321,7 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
     );
   };
 
-  // 1. Receive BTC Handler
-  const handleConfirmReceive = (e: React.FormEvent) => {
-    e.preventDefault();
-    setReceiveError('');
-
-    const raw = parseFloat(receiveAmount);
-    if (isNaN(raw) || raw <= 0) {
-      setReceiveError('Enter a valid amount greater than 0.');
-      return;
-    }
-
-    const btcAmount = receiveUnit === 'BTC' ? raw : raw / btcPrice;
-    const usdAmount = receiveUnit === 'USD' ? raw : raw * btcPrice;
-    const txId16 = generateTxId16();
-    const timeStr =
-      systemTime.toLocaleDateString([], { month: 'short', day: 'numeric' }) +
-      ', ' +
-      systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-    const newBalance = parseFloat((btcBalance + btcAmount).toFixed(8));
-    setBtcBalance(newBalance);
-    localStorage.setItem('btcgo_btc_balance', newBalance.toString());
-
-    const newTx: BTCTransaction = {
-      id: 'tx_' + Date.now(),
-      refId: txId16,
-      type: 'Received',
-      direction: 'incoming',
-      btcAmount,
-      usdAmount,
-      btcPriceAtTx: btcPrice,
-      addressOrDest: receiveAddress,
-      timestamp: timeStr
-    };
-
-    setTransactions(prev => [newTx, ...prev]);
-
-    const subject = '🟢 Deposit Confirmed: Bitcoin (BTC) Received';
-    const body = `Dear ${userName}, your deposit of ${formatBtc(btcAmount)} BTC (Current Value: $${formatUsd(usdAmount)}) has been successfully processed and credited to your wallet. Transaction ID: ${txId16}.`;
-    triggerWalletEmail(subject, body, `Deposit of ${formatBtc(btcAmount)} BTC ($${formatUsd(usdAmount)}) confirmed.`);
-
-    onTriggerNotification('BTCgo', `Received +${formatBtc(btcAmount)} BTC ($${formatUsd(usdAmount)})`);
-    addLog(`BTCgo: Received ${formatBtc(btcAmount)} BTC ($${formatUsd(usdAmount)})`);
-
-    setReceiveAmount('');
-    setActiveModal(null);
-  };
-
-  // 2. Pathway A: Send BTC Handler
+  // 1. Pathway A: Send BTC Handler
   const handleConfirmSendBtc = (e: React.FormEvent) => {
     e.preventDefault();
     setSendBtcError('');
@@ -654,15 +603,6 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
     ? 'bg-[#0C0C0E] border-zinc-700/80 text-white placeholder:text-zinc-500 focus:border-amber-500'
     : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500';
 
-  const receiveConvertedText = useMemo(() => {
-    const val = parseFloat(receiveAmount);
-    if (isNaN(val) || val <= 0) return null;
-    if (receiveUnit === 'BTC') {
-      return `≈ $${formatUsd(val * btcPrice)} USD`;
-    }
-    return `≈ ${formatBtc(val / btcPrice)} BTC`;
-  }, [receiveAmount, receiveUnit, btcPrice]);
-
   const sendBtcConvertedText = useMemo(() => {
     const val = parseFloat(sendBtcAmount);
     if (isNaN(val) || val <= 0) return null;
@@ -866,10 +806,7 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
               <button
                 id="btcgo_receive_btn"
                 type="button"
-                onClick={() => {
-                  setReceiveError('');
-                  setActiveModal('receive');
-                }}
+                onClick={() => setActiveModal('receive')}
                 className={`min-h-[48px] rounded-full border font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer ${
                   isDark
                     ? 'bg-[#161618] hover:bg-[#202024] border-white/10 text-white'
@@ -1008,10 +945,7 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  setReceiveError('');
-                  setActiveModal('receive');
-                }}
+                onClick={() => setActiveModal('receive')}
                 className="min-h-[50px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
               >
                 <ArrowDownLeft className="w-4 h-4" />
@@ -1117,7 +1051,7 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
                 </div>
                 <p className="text-xs font-semibold">No transactions yet</p>
                 <p className={`text-[11px] leading-relaxed ${textMuted}`}>
-                  Tap Receive on Home to deposit BTC into your wallet.
+                  Tap Receive on Home to view your BTC wallet address.
                 </p>
               </div>
             ) : (
@@ -1222,67 +1156,9 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleConfirmReceive} className="space-y-3.5">
-              {/* Unit Toggle */}
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold">Deposit Amount</label>
-                <div className={`flex p-0.5 rounded-xl border ${surfaceMuted}`}>
-                  <button
-                    type="button"
-                    onClick={() => setReceiveUnit('USD')}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      receiveUnit === 'USD'
-                        ? 'bg-amber-500 text-zinc-950'
-                        : textMuted
-                    }`}
-                  >
-                    USD
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReceiveUnit('BTC')}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      receiveUnit === 'BTC'
-                        ? 'bg-amber-500 text-zinc-950'
-                        : textMuted
-                    }`}
-                  >
-                    BTC
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <input
-                  id="btcgo_receive_amount_input"
-                  type="number"
-                  step="any"
-                  min="0"
-                  placeholder={receiveUnit === 'USD' ? 'e.g. 2500.00' : 'e.g. 0.05'}
-                  value={receiveAmount}
-                  onChange={e => setReceiveAmount(e.target.value)}
-                  className={`w-full min-h-[46px] px-3.5 rounded-xl border text-sm font-mono font-bold focus:outline-none ${inputClass}`}
-                />
-                {receiveConvertedText && (
-                  <p className={`text-xs font-mono mt-1.5 ${textMuted}`}>{receiveConvertedText}</p>
-                )}
-              </div>
-
-              {receiveError && (
-                <div className="flex items-center gap-2 text-xs text-rose-500 font-medium">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{receiveError}</span>
-                </div>
-              )}
-
-              <button
-                id="btcgo_confirm_receive_btn"
-                type="submit"
-                className="w-full min-h-[48px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-sm transition active:scale-[0.98] cursor-pointer"
-              >
-                Confirm Deposit
-              </button>
-            </form>
+            <p className={`text-[11px] text-center leading-relaxed ${textMuted}`}>
+              Share this Native SegWit address to receive Bitcoin directly into your BTCgo wallet.
+            </p>
           </div>
         </div>
       )}

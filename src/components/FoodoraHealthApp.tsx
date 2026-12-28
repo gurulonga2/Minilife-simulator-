@@ -300,7 +300,7 @@ export const FoodoraHealthApp: React.FC<FoodoraHealthAppProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search 60 Nigerian dishes..."
+              placeholder="Search 128 Nigerian dishes..."
               className="w-full pl-8 pr-3 py-2 rounded-xl bg-black/25 text-xs text-white placeholder-white/65 outline-none focus:bg-black/35"
             />
           </div>

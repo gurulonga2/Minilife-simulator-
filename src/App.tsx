@@ -1004,6 +1004,7 @@ export default function App() {
                     setActiveApp={openApp}
                     pendingPayment={pendingPayment}
                     setPendingPayment={setPendingPayment}
+                    isSystemBrowser={true}
                   />
                 )}
               />

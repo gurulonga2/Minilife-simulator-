@@ -364,6 +364,7 @@ interface AppScreensProps {
   setActiveApp: (appId: string | null) => void;
   pendingPayment?: any | null;
   setPendingPayment?: (payment: any | null) => void;
+  isSystemBrowser?: boolean;
 }
 
 const MAIL_OPTIONS_STORAGE_KEY = 'mail_options_state';
@@ -437,7 +438,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   setLastName,
   setActiveApp,
   pendingPayment,
-  setPendingPayment
+  setPendingPayment,
+  isSystemBrowser = false
 }) => {
   const { connectivity, toggleConnectivity } = useConnectivityState();
 
@@ -4057,6 +4059,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         onTriggerNotification={onTriggerNotification}
         addLog={addLog}
         setActiveApp={setActiveApp}
+        isSystemBrowser={isSystemBrowser}
       />
     );
   };

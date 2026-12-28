@@ -7,12 +7,14 @@ import { EverythingFbApp } from './EverythingFbApp';
 import { ToolsComSite } from './ToolsComSite';
 import { KashApp } from './KashApp';
 import { BlueSurveySite } from './BlueSurveySite';
+import { Meta9TraderSite } from './Meta9TraderSite';
 
 interface SafariAppProps {
   systemTime: Date;
   onTriggerNotification: (title: string, body: string) => void;
   addLog: (msg: string) => void;
   setActiveApp?: (id: string | null) => void;
+  isSystemBrowser?: boolean;
 }
 
 export interface LogListing {
@@ -40,7 +42,8 @@ export const SafariApp: React.FC<SafariAppProps> = ({
   systemTime,
   onTriggerNotification,
   addLog,
-  setActiveApp
+  setActiveApp,
+  isSystemBrowser = false
 }) => {
   const [url, setUrl] = useState<string>(() => {
     const saved = localStorage.getItem('safari_url_input_v1') || localStorage.getItem('safari_active_url_v1') || '';
@@ -569,8 +572,26 @@ export const SafariApp: React.FC<SafariAppProps> = ({
     localStorage.removeItem('safari_active_log_checkout');
   };
 
+  const normalizeHost = (value: string) =>
+    value
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/^www\./i, '')
+      .replace(/\/+$/, '')
+      .toLowerCase();
+
+  const isMeta9Host = (host: string) =>
+    host === 'meta9.0trader' ||
+    host === 'meta9.0trader.com' ||
+    host === 'meta9trader.com';
+
   const handleNavigate = (targetUrl: string) => {
     const trimmed = targetUrl.trim();
+    const host = normalizeHost(trimmed);
+    // Strictly isolate Meta9.0trader to system browsers; searching on mobile does nothing.
+    if (!isSystemBrowser && isMeta9Host(host)) {
+      return;
+    }
     setUrl(trimmed);
     setActiveTabUrl(trimmed);
     if (trimmed) {
@@ -582,12 +603,8 @@ export const SafariApp: React.FC<SafariAppProps> = ({
     }
   };
 
-  const normalizedUrl = activeTabUrl
-    .trim()
-    .replace(/^https?:\/\//i, '')
-    .replace(/^www\./i, '')
-    .replace(/\/+$/, '')
-    .toLowerCase();
+  const normalizedUrl = normalizeHost(activeTabUrl);
+  const isMeta9Trader = Boolean(isSystemBrowser) && isMeta9Host(normalizedUrl);
   const isBlueSurvey = normalizedUrl === 'bluesurvey.com';
   const isEverythingFb = normalizedUrl === 'everythingfb.com';
   const isToolsCom = normalizedUrl === 'tools.com';
@@ -820,14 +837,33 @@ export const SafariApp: React.FC<SafariAppProps> = ({
           >
             kash.com
           </button>
+          {isSystemBrowser && (
+            <button
+              onClick={() => handleNavigate('https://meta9.0trader')}
+              className={`px-2 py-0.5 rounded-md border transition whitespace-nowrap ${
+                isMeta9Trader
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold'
+                  : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+              }`}
+            >
+              Meta9.0trader
+            </button>
+          )}
         </div>
       </div>
 
       {/* Main Browser Canvas Content */}
       <div className="flex-1 overflow-y-auto bg-zinc-950 p-3" id="safari_browser_content">
         
-        {/* INTERCEPTION FOR BLUESURVEY.COM */}
-        {isBlueSurvey ? (
+        {/* INTERCEPTION FOR META9.0TRADER (SYSTEM BROWSER ONLY) */}
+        {isMeta9Trader ? (
+          <div className="-m-3 h-[calc(100%+1.5rem)] overflow-hidden">
+            <Meta9TraderSite
+              onTriggerNotification={onTriggerNotification}
+              addLog={addLog}
+            />
+          </div>
+        ) : isBlueSurvey ? (
           <BlueSurveySite
             onTriggerNotification={onTriggerNotification}
             addLog={addLog}
